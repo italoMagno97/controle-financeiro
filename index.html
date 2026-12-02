@@ -102,6 +102,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
     <div id="avisoExemplo"></div>
     <div id="boasVindas"></div>
     <div id="alertaTopo"></div>
+    <div id="avisoPend"></div>
     <div class="acoes" style="margin:0 0 12px"><button class="pri" style="background:var(--in)" data-novo="in">+ Ganho</button><button class="pri" style="background:var(--out)" data-novo="out">+ Gasto</button></div>
     <div class="acoes" style="margin:0 0 12px"><button class="sec" data-salario>🧮 Calcular salário líquido</button></div>
     <div class="card">
@@ -131,6 +132,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
   <!-- PROJEÇÃO -->
   <section id="tab-projecao" class="hidden">
     <div id="alertaProj"></div>
+    <div id="avisoPendProj"></div>
     <div class="card">
       <h2>Saldo acumulado nos próximos 12 meses</h2>
       <div class="chart" id="chart"></div><div class="chart-lbl" id="chartLbl"></div>
@@ -141,7 +143,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
       <div class="dupla">
         <label>Saldo em conta hoje (R$)<input id="saldoIni" type="number" step="0.01" inputmode="decimal"></label>
       </div>
-      <p class="nota" style="margin-top:8px">Use um valor negativo se você já está devendo (cheque especial, contas atrasadas). A previsão considera só o que está lançado: gastos e ganhos fixos, parcelas e empréstimos.</p>
+      <p class="nota" style="margin-top:8px">Use um valor negativo se você já está devendo (cheque especial). A previsão parte deste saldo, soma o resultado de cada mês e leva o que sobrou (ou faltou) para o mês seguinte. Gastos avulsos de meses anteriores marcados como <b>a pagar</b> também entram, como pendentes.</p>
     </div>
 
     <div class="card">
@@ -186,6 +188,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
   <div id="blocoPag">
     <label>Forma de pagamento<select name="forma"></select></label>
   </div>
+  <label id="blocoPago" class="chk"><input type="checkbox" name="pago" checked>Já está pago</label>
   <label id="blocoParc" class="hidden">Número de parcelas<input name="parcelas" type="number" min="1" max="48" value="1" inputmode="numeric"></label>
   <label>Repetir<select name="rep">
     <option value="unica">Não repete</option>
@@ -382,7 +385,7 @@ function ocorrencias(k){
     }else{
       const dias=diasNoMes(l,k); if(!dias.length) continue;
       if(l.rep==="diaria"||l.rep==="uteis") out.push({id:l.id,tipo:l.tipo,cat:l.cat,valor:l.valor*dias.length,dia:dias[0],desc:l.desc,info:`${dias.length} dias × ${brl(l.valor)}`});
-      else dias.forEach(d=>out.push({id:l.id,tipo:l.tipo,cat:l.cat,valor:l.valor,dia:d,desc:l.desc,info:REP[l.rep||"unica"]}));
+      else dias.forEach(d=>out.push({id:l.id,tipo:l.tipo,cat:l.cat,valor:l.valor,dia:d,desc:l.desc,info:REP[l.rep||"unica"],pend:aPagar(l)}));
     }
   }
   for(const e of db.emps){
@@ -393,8 +396,13 @@ function ocorrencias(k){
   return out.sort((a,b)=>b.dia-a.dia);
 }
 function totais(k){const o=ocorrencias(k);const i=o.filter(x=>x.tipo==="in").reduce((s,x)=>s+x.valor,0),s=o.filter(x=>x.tipo==="out").reduce((s,x)=>s+x.valor,0);return {o,i,s,r:i-s}}
+/* gasto avulso (não repete, sem cartão) marcado como "a pagar". Lançamentos antigos não têm a marca = pagos. */
+const aPagar=l=>!!l.pend&&l.tipo==="out"&&(l.rep||"unica")==="unica"&&!cartaoDe(l);
+const mesDe=l=>{const d=parse(l.data);return mk(d.y,d.m)};
+function pendentes(){const ls=db.lanc.filter(l=>aPagar(l)&&mesDe(l)<HOJE).sort((a,b)=>a.data<b.data?-1:1);return {ls,tot:ls.reduce((s,l)=>s+l.valor,0)}}
+const saldoBase=()=>(+db.saldoIni||0)-pendentes().tot;   // saldo de hoje menos o que ficou pendente de meses anteriores
 function acumulado(k){                 // saldo no fim do mês k, partindo do saldo de hoje (início do mês atual)
-  let s=+db.saldoIni||0; for(let x=HOJE;x<=k;x++) s+=totais(x).r; return s;
+  let s=saldoBase(); for(let x=HOJE;x<=k;x++) s+=totais(x).r; return s;
 }
 
 /* ---------- telas ---------- */
@@ -405,14 +413,23 @@ function render(){
   $("#tIn").textContent=brl(t.i); $("#tOut").textContent=brl(t.s);
   const ac=cur>=HOJE?acumulado(cur):null;
   $("#acum").textContent=ac===null?"—":brl(ac); $("#acum").className=ac<0?"out":"";
-  $("#lista").innerHTML=t.o.length?t.o.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.cartao?`<span class="tag">💳</span>`:""}${x.emp?`<span class="tag">🏦</span>`:""}</div><div class="d">dia ${x.dia} · ${esc(x.cat)}${x.info?" · "+esc(x.info):""}</div></div><div class="r"><span class="${x.tipo}">${x.tipo==="in"?"+":"−"} ${brl(x.valor)}</span>${x.id?`<button class="x" data-del="${x.id}" aria-label="Excluir">✕</button>`:""}</div></div>`).join(""):'<p class="empty">Nada neste mês. Toque em + para lançar.</p>';
+  $("#lista").innerHTML=t.o.length?t.o.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.cartao?`<span class="tag">💳</span>`:""}${x.emp?`<span class="tag">🏦</span>`:""}${x.pend?`<span class="tag" style="background:var(--warnbg);color:var(--warn)">a pagar</span>`:""}</div><div class="d">dia ${x.dia} · ${esc(x.cat)}${x.info?" · "+esc(x.info):""}</div></div><div class="r"><span class="${x.tipo}">${x.tipo==="in"?"+":"−"} ${brl(x.valor)}</span>${x.pend?`<button class="x" data-pagar="${x.id}" aria-label="Marcar como pago" title="Marcar como pago">✔</button>`:""}${x.id?`<button class="x" data-del="${x.id}" aria-label="Excluir">✕</button>`:""}</div></div>`).join(""):'<p class="empty">Nada neste mês. Toque em + para lançar.</p>';
   const cat={}; t.o.filter(x=>x.tipo==="out").forEach(x=>cat[x.cat]=(cat[x.cat]||0)+x.valor);
   const arr=Object.entries(cat).sort((a,b)=>b[1]-a[1]);
   $("#porCat").innerHTML=arr.length?arr.map(([c,v])=>`<div class="item" style="display:block"><div style="display:flex;justify-content:space-between"><span>${esc(c)}</span><span>${brl(v)} · ${Math.round(v/t.s*100)}%</span></div><div class="bar"><i style="width:${v/t.s*100}%"></i></div></div>`).join(""):'<p class="empty">Sem gastos neste mês.</p>';
   renderCartoes(); renderEmps(); renderProj(); renderMetas(); renderAvisos();
 }
 const vazio=()=>!db.lanc.length&&!db.emps.length&&!db.cartoes.length&&!(+db.saldoIni);
+let verPend=false;
+function renderPend(){
+  const {ls,tot}=pendentes();
+  const html=ls.length?`<div class="alerta warn">Você tem <b>${brl(tot)}</b> em valores pendentes de meses anteriores (${ls.length} ${ls.length>1?"gastos":"gasto"} avulso${ls.length>1?"s":""} ainda não pago${ls.length>1?"s":""}). Esse valor já está descontado da previsão.
+    <div><button class="link" data-verpend>${verPend?"Esconder lista":"Ver lista"}</button></div>
+    ${verPend?ls.map(l=>`<div class="item"><div><div>${esc(l.desc)}</div><div class="d">${l.data.split("-").reverse().join("/")} · ${esc(l.cat)}</div></div><div class="r"><b class="out">${brl(l.valor)}</b> <button class="sec" data-pagar="${l.id}" style="border:0;padding:6px 10px;border-radius:8px;margin-left:6px">Paguei</button></div></div>`).join(""):""}</div>`:"";
+  $("#avisoPend").innerHTML=html; $("#avisoPendProj").innerHTML=html;
+}
 function renderAvisos(){
+  renderPend();
   const saldoEx=+db.saldoIni===-4500&&!db.saldoOk&&!temExemplo();
   $("#avisoExemplo").innerHTML=(saldoEx?`<div class="alerta warn">O <b>saldo em conta de hoje</b> está em <b>${brl(-4500)}</b>. Esse era o valor de exemplo do começo, e é ele que faz o app dizer que você está no vermelho. É o seu saldo de verdade?<div class="acoes"><button class="sec" data-saldoex="real">É real</button><button class="pri" data-saldoex="zerar">Zerar saldo</button></div></div>`:"")+(temExemplo()?`<div class="alerta warn">Seu app ainda tem os <b>valores de exemplo</b> do começo (Salário 2.800, Aluguel, Nubank, Cartão da Mãe...). O que você lançou não é apagado.<div class="acoes"><button class="sec" data-exemplo="manter">Manter</button><button class="pri" data-exemplo="apagar">Apagar exemplos</button></div></div>`:"");
   $("#boasVindas").innerHTML=vazio()?`<div class="card"><h2>Comece por aqui</h2><ol class="passos">
@@ -447,16 +464,17 @@ function renderEmps(){
 function renderProj(){
   $("#saldoIni").value=db.saldoIni;
   const N=12, ks=[...Array(N)].map((_,i)=>HOJE+i);
-  let s=+db.saldoIni||0; const rows=ks.map(k=>{const t=totais(k); s+=t.r; return {k,...t,ac:s}});
+  const pend=pendentes().tot;
+  let s=saldoBase(); const rows=ks.map(k=>{const t=totais(k); s+=t.r; return {k,...t,ac:s}});
   const max=Math.max(1,...rows.map(r=>Math.abs(r.ac)));
   $("#chart").innerHTML=rows.map(r=>`<div class="col" title="${nomeMes(r.k)}: ${brl(r.ac)}"><div class="up">${r.ac>=0?`<b style="height:${r.ac/max*100}%;background:var(--in)"></b>`:""}</div><div class="dn">${r.ac<0?`<b style="height:${-r.ac/max*100}%;background:var(--out)"></b>`:""}</div></div>`).join("");
   $("#chartLbl").innerHTML=rows.map(r=>`<span>${nomeMes(r.k,true)}</span>`).join("");
-  $("#projLista").innerHTML=rows.map(r=>`<div class="item"><div><div>${nomeMes(r.k)}</div><div class="d">+${brl(r.i)} · −${brl(r.s)}</div></div><div class="r"><div class="${r.r<0?"out":"in"}">${r.r>=0?"+":""}${brl(r.r)}</div><div class="d">saldo ${brl(r.ac)}</div></div></div>`).join("");
+  $("#projLista").innerHTML=(pend?`<div class="item"><div><div>Ponto de partida</div><div class="d">saldo em conta ${brl(+db.saldoIni||0)} − pendentes ${brl(pend)}</div></div><div class="r"><div>${brl(saldoBase())}</div></div></div>`:"")+rows.map(r=>`<div class="item"><div><div>${nomeMes(r.k)}</div><div class="d">+${brl(r.i)} · −${brl(r.s)}</div></div><div class="r"><div class="${r.r<0?"out":"in"}">${r.r>=0?"+":""}${brl(r.r)}</div><div class="d">saldo ${brl(r.ac)}</div></div></div>`).join("");
   // mensagem principal
-  const ini=+db.saldoIni||0, neg=rows.find(r=>r.ac<0), sai=ini<0||rows[0].ac<0?rows.find(r=>r.ac>=0):null;
+  const ini=saldoBase(), neg=rows.find(r=>r.ac<0), sai=ini<0||rows[0].ac<0?rows.find(r=>r.ac>=0):null;
   let html;
   if(ini<0||rows[0].ac<0){
-    const porque=ini<0?`<br>Isso vem do <b>saldo em conta de hoje</b> (${brl(ini)}), informado na aba 📈 Previsão. Se não for o seu saldo real, <button class="link" data-versaldo>corrija aqui</button>.`:`<br>Os gastos deste mês passam dos ganhos.`;
+    const porque=ini<0?(pend?`<br>Isso vem do <b>saldo em conta de hoje</b> (${brl(+db.saldoIni||0)}) menos <b>${brl(pend)}</b> pendentes de meses anteriores.`:`<br>Isso vem do <b>saldo em conta de hoje</b> (${brl(ini)}), informado na aba 📈 Previsão. Se não for o seu saldo real, <button class="link" data-versaldo>corrija aqui</button>.`):`<br>Os gastos deste mês passam dos ganhos.`;
     if(sai) html=`<div class="alerta bad">Você está no vermelho (${brl(Math.min(ini,rows[0].ac))}).${porque}<br><b>Pelo que está lançado, suas contas ficam em dia em ${nomeMes(sai.k)}.</b></div>`;
     else{const falta=-rows[5].ac; html=`<div class="alerta bad">Você está no vermelho e, mantendo o que está lançado, <b>não sai nos próximos 12 meses</b>.${porque}<br>Para ficar em dia em 6 meses, precisaria sobrar mais <b>${brl(falta/6)}</b> por mês (ganhando mais ou gastando menos).</div>`;}
   } else if(neg) html=`<div class="alerta warn">Atenção: em <b>${nomeMes(neg.k)}</b> o saldo fica negativo (${brl(neg.ac)}). Vale segurar gastos antes disso.</div>`;
@@ -493,6 +511,7 @@ function atualizaForm(){
   if([...F.forma.options].some(o=>o.value===f)) F.forma.value=f;
   const cartao=F.forma.value!=="conta";
   $("#blocoParc").classList.toggle("hidden",!cartao);
+  $("#blocoPago").classList.toggle("hidden",t!=="out"||cartao||F.rep.value!=="unica");
   $("#blocoAte").classList.toggle("hidden",F.rep.value==="unica");
   $("#linkSal").classList.toggle("hidden",t!=="in");
   $("#dicaValor").textContent=cartao&&+F.parcelas.value>1?`Valor total da compra. Cada parcela: ${brl((+F.valor.value||0)/+F.parcelas.value)}`:(F.rep.value!=="unica"?"Valor de cada vez (por dia, por semana ou por mês).":"");
@@ -503,7 +522,8 @@ $("#fab").onclick=()=>abrirLanc("out");
 const salvarLanc=()=>{
   const cartao=F.forma.value!=="conta";
   db.lanc.push({id:Date.now(),tipo:F.tipo.value,desc:F.desc.value.trim(),valor:+F.valor.value,cat:F.cat.value,data:F.data.value,
-    forma:F.tipo.value==="in"?"conta":F.forma.value,parcelas:cartao?Math.max(1,+F.parcelas.value||1):1,rep:F.rep.value,ate:F.rep.value!=="unica"&&F.ate.value?F.ate.value:null});
+    forma:F.tipo.value==="in"?"conta":F.forma.value,parcelas:cartao?Math.max(1,+F.parcelas.value||1):1,rep:F.rep.value,ate:F.rep.value!=="unica"&&F.ate.value?F.ate.value:null,
+    pend:F.tipo.value==="out"&&!cartao&&F.rep.value==="unica"&&!F.pago.checked?true:undefined});
   save(); render();
 };
 const FC=$("#frmCartao");
@@ -616,6 +636,8 @@ document.body.addEventListener("click",e=>{
   if(dele) confirmar("Excluir este empréstimo?").then(ok=>{if(ok){db.emps=db.emps.filter(x=>x.id!=dele);save();render()}});
   if(delm) confirmar("Excluir esta meta?").then(ok=>{if(ok){db.metas=db.metas.filter(m=>m.id!=delm);save();render()}});
   if(addm) perguntar("Quanto você guardou? (R$)").then(t=>{let x=String(t||"").trim();if(x.includes(","))x=x.replace(/\./g,"").replace(",",".");const v=parseFloat(x);if(v>0){db.metas.find(m=>m.id==addm).atual+=v;save();render()}});
+  if(b.hasAttribute("data-verpend")){verPend=!verPend;renderPend()}
+  if(b.dataset.pagar){const l=db.lanc.find(z=>z.id==b.dataset.pagar);if(l){delete l.pend;save();render();toast(`"${l.desc}" marcado como pago. Se o saldo da conta mudou, atualize em 📈 Previsão.`)}}
   if(b.dataset.novo) abrirLanc(b.dataset.novo);
   if(b.hasAttribute("data-salario")) abrirSal();
   if(b.dataset.saldoex==="real"){db.saldoOk=true;save();render()}
