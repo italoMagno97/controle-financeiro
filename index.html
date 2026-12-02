@@ -75,6 +75,17 @@ input,select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--li
 .caixa{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:40}
 .caixa>div{background:var(--card);color:var(--fg);border-radius:16px;padding:16px;width:min(94vw,400px);display:flex;flex-direction:column;gap:10px}
 .caixa p{margin:0;font-size:15px;line-height:1.4}
+.alerta.info{background:var(--line)}
+.alerta .acoes button{padding:9px}
+.link{border:0;background:none;color:var(--pri);padding:0;font-size:14px;text-decoration:underline;text-align:left}
+.calc .lin{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:14px}
+.calc .lin:first-child{border-top:0}
+.calc .tot{font-size:18px;font-weight:700;border-top:2px solid var(--fg)}
+.passos{margin:6px 0 0;padding-left:20px;font-size:13px;line-height:1.5}
+.passos li{margin-bottom:6px}
+details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
+.chk{display:flex;align-items:center;gap:10px;color:var(--fg);font-size:14px}
+.chk input{width:22px;height:22px;margin:0}
 .toast{position:fixed;left:16px;right:16px;bottom:92px;max-width:528px;margin:0 auto;background:var(--fg);color:var(--bg);padding:12px 14px;border-radius:10px;font-size:14px;z-index:50;box-shadow:0 4px 12px rgba(0,0,0,.25)}
 </style>
 </head>
@@ -88,8 +99,11 @@ input,select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--li
   <section id="tab-inicio">
     <div id="avisoArmaz"></div>
     <div id="avisoBackup"></div>
+    <div id="avisoExemplo"></div>
+    <div id="boasVindas"></div>
     <div id="alertaTopo"></div>
     <div class="acoes" style="margin:0 0 12px"><button class="pri" style="background:var(--in)" data-novo="in">+ Ganho</button><button class="pri" style="background:var(--out)" data-novo="out">+ Gasto</button></div>
+    <div class="acoes" style="margin:0 0 12px"><button class="sec" data-salario>🧮 Calcular salário líquido</button></div>
     <div class="card">
       <small>Resultado do mês (entradas − saídas)</small>
       <div class="big" id="resMes"></div>
@@ -182,7 +196,46 @@ input,select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--li
   </select></label>
   <label id="blocoAte" class="hidden">Repetir até (opcional)<input name="ate" type="date"></label>
   <p class="nota" id="dicaValor"></p>
+  <button type="button" class="link" id="linkSal" data-salario>Recebe salário? Calcule o valor líquido</button>
   <div class="acoes"><button type="button" class="sec" data-close>Cancelar</button><button type="button" class="pri" data-salvar>Salvar</button></div>
+</form></dialog>
+
+<!-- Salário líquido -->
+<dialog id="dlgSal"><form novalidate id="frmSal">
+  <h2>Salário líquido</h2>
+  <p class="nota">Coloque o salário bruto (o da carteira) e os descontos que aparecem no seu holerite. O cálculo aparece na hora.</p>
+  <div class="dupla">
+    <label>Salário bruto (R$)<input name="bruto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
+    <label>Dependentes<input name="deps" type="number" min="0" max="20" value="0" inputmode="numeric"></label>
+  </div>
+  <p class="nota">Dependentes para o Imposto de Renda: filhos, cônjuge, pais que você sustenta etc.</p>
+  <div class="dupla">
+    <label>Plano de saúde (R$)<input name="saude" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
+    <label>Odontológico (R$)<input name="odonto" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
+  </div>
+  <label>Vale-transporte<select name="vtModo">
+    <option value="0">Não uso</option>
+    <option value="6">Desconta 6% do salário</option>
+    <option value="v">Outro valor</option>
+  </select></label>
+  <label id="blocoVt" class="hidden">Desconto do vale-transporte (R$)<input name="vt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
+  <div class="dupla">
+    <label>Vale-refeição / alimentação (R$)<input name="vr" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
+    <label>Outros descontos (R$)<input name="outros" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Sindicato, consignado..."></label>
+  </div>
+  <details>
+    <summary>Mais descontos (pensão, previdência privada)</summary>
+    <div class="dupla" style="margin-top:6px">
+      <label>Pensão alimentícia (R$)<input name="pensao" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
+      <label>Previdência privada (R$)<input name="prev" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0,00"></label>
+    </div>
+    <p class="nota" style="margin-top:6px">Pensão por decisão judicial e previdência do tipo PGBL ou Funpresp diminuem o Imposto de Renda. VGBL não diminui: coloque em "Outros descontos".</p>
+  </details>
+  <div id="salRes"></div>
+  <div id="blocoLancSal" class="hidden">
+    <label>Dia que o salário cai<input name="dia" type="number" min="1" max="31" value="5" inputmode="numeric"></label>
+  </div>
+  <div class="acoes"><button type="button" class="sec" data-close>Fechar</button><button type="button" class="pri" id="salLancar">Lançar como ganho mensal</button></div>
 </form></dialog>
 
 <!-- Cartão -->
@@ -252,24 +305,46 @@ const REP={unica:"",diaria:"todo dia",uteis:"dias úteis",semanal:"semanal",mens
 const hoje=new Date(); const HOJE=mk(hoje.getFullYear(),hoje.getMonth());
 let cur=HOJE;
 
-/* ---------- dados (com exemplo na primeira vez) ---------- */
+/* ---------- dados: instalação nova começa vazia ---------- */
 let db=load("fin2",null);
-if(!db){
-  const d=(dm,day)=>{const {y,m}=ym(HOJE+dm);return iso(new Date(y,m,Math.min(day,28)))};
-  db={saldoIni:-4500,
-    cartoes:[{id:1,nome:"Nubank",dono:"meu",fech:3,venc:10,limite:3000},{id:2,nome:"Cartão da Mãe",dono:"terceiro",pessoa:"Mãe",fech:25,venc:5}],
-    lanc:[
-      {id:1,tipo:"in",desc:"Salário",valor:2800,cat:"Salário",data:d(-2,5),rep:"mensal",forma:"conta"},
-      {id:2,tipo:"in",desc:"Entregas por app",valor:60,cat:"Renda extra",data:d(0,1),rep:"uteis",forma:"conta",ate:d(2,28)},
-      {id:3,tipo:"out",desc:"Aluguel",valor:1100,cat:"Moradia",data:d(-2,10),rep:"mensal",forma:"conta"},
-      {id:4,tipo:"out",desc:"Mercado",valor:480,cat:"Alimentação",data:d(0,8),rep:"unica",forma:"conta"},
-      {id:5,tipo:"out",desc:"Lanche",valor:18,cat:"Alimentação",data:d(0,12),rep:"unica",forma:"conta"},
-      {id:6,tipo:"out",desc:"Celular novo",valor:2400,cat:"Compras",data:d(-1,15),rep:"unica",forma:"c1",parcelas:10},
-      {id:7,tipo:"out",desc:"Streaming",valor:39.9,cat:"Lazer",data:d(-2,2),rep:"mensal",forma:"c1",parcelas:1},
-      {id:8,tipo:"out",desc:"Pneu da moto",valor:540,cat:"Transporte",data:d(0,4),rep:"unica",forma:"c2",parcelas:3}],
-    emps:[{id:1,desc:"Empréstimo pessoal",credor:"Banco",parcela:390,n:12,primeiro:d(-1,20),recebido:3500,dataReceb:d(-1,1)}],
-    metas:[{id:1,nome:"Reserva de emergência",alvo:6000,atual:300}]};
-  save();
+if(!db){db={saldoIni:0,cartoes:[],lanc:[],emps:[],metas:[]};save()}
+// versões antigas criavam exemplos com ids pequenos (1, 2, 3...). Itens do usuário usam a data/hora como id.
+const EX=1000;
+const temExemplo=()=>!db.semExemplo&&(db.lanc.some(l=>l.id<EX)||db.cartoes.some(c=>c.id<EX)||db.emps.some(e=>e.id<EX)||db.metas.some(m=>m.id<EX));
+function apagarExemplos(){
+  const usados=new Set(db.lanc.filter(l=>l.id>=EX).map(l=>l.forma));   // cartão de exemplo que já tem compra sua fica
+  db.lanc=db.lanc.filter(l=>l.id>=EX);
+  db.cartoes=db.cartoes.filter(c=>c.id>=EX||usados.has("c"+c.id));
+  db.emps=db.emps.filter(e=>e.id>=EX); db.metas=db.metas.filter(m=>m.id>=EX);
+  if(+db.saldoIni===-4500) db.saldoIni=0;
+  db.semExemplo=true;
+}
+
+/* ---------- TABELAS DE IMPOSTO (atualize aqui quando o governo mudar) ---------- */
+const TAB={
+  ano:"2026",
+  fonte:"INSS: Portaria Interministerial MPS/MF nº 13, de 09/01/2026. IR: tabela mensal vigente em 2026 e redução da Lei nº 15.270/2025 (isenção até R$ 5.000).",
+  inss:[[1621.00,0.075],[2902.84,0.09],[4354.27,0.12],[8475.55,0.14]],     // [até R$, alíquota]; o último é o teto
+  ir:[[2428.80,0,0],[2826.65,0.075,182.16],[3751.05,0.15,394.16],[4664.68,0.225,675.49],[Infinity,0.275,908.73]], // [até R$, alíquota, parcela a deduzir]
+  dep:189.59,          // dedução por dependente (mensal)
+  simpl:607.20,        // desconto simplificado mensal
+  red:{ate:5000,max:312.89,lim:7350,a:978.62,b:0.133145}  // redução do IR: até 5.000 zera; até 7.350 = a − b × salário
+};
+const r2=v=>Math.round((v+1e-9)*100)/100;
+const pct=a=>(a*100).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%";
+function calcSal(x){
+  const b=x.bruto; let ant=0,inss=0; const fx=[];
+  for(const [lim,a] of TAB.inss){if(b>ant){const ate=Math.min(b,lim),v=(ate-ant)*a;inss+=v;fx.push({de:ant,ate,a,v})}ant=lim}
+  inss=r2(inss);
+  const tabIR=base=>{for(const f of TAB.ir) if(base<=f[0]) return {a:f[1],pd:f[2],imp:Math.max(0,r2(base*f[1]-f[2]))}};
+  const R=TAB.red, redBase=b<=R.ate?R.max:b<=R.lim?Math.max(0,r2(R.a-R.b*b)):0;
+  const reg=(tipo,ded)=>{const base=Math.max(0,r2(b-ded)),t=tabIR(base),red=Math.min(redBase,t.imp);return {tipo,ded:r2(ded),base,...t,red,ir:r2(t.imp-red)}};
+  const L=reg("completo",inss+x.deps*TAB.dep+x.pensao+x.prev), S=reg("simplificado",TAB.simpl);
+  const ir=S.ir<L.ir?S:L, out=ir===S?L:S;
+  const vt=x.vtModo==="6"?r2(b*0.06):x.vtModo==="v"?x.vt:0;
+  const outros=[["Plano de saúde",x.saude],["Odontológico",x.odonto],["Vale-transporte",vt],["Vale-refeição / alimentação",x.vr],["Pensão alimentícia",x.pensao],["Previdência privada",x.prev],["Outros descontos",x.outros]].filter(o=>o[1]>0);
+  const liq=r2(b-inss-ir.ir-outros.reduce((s,o)=>s+o[1],0));
+  return {b,fx,inss,ir,out,outros,liq,vt};
 }
 
 /* ---------- motor: o que cai em cada mês ---------- */
@@ -334,7 +409,16 @@ function render(){
   const cat={}; t.o.filter(x=>x.tipo==="out").forEach(x=>cat[x.cat]=(cat[x.cat]||0)+x.valor);
   const arr=Object.entries(cat).sort((a,b)=>b[1]-a[1]);
   $("#porCat").innerHTML=arr.length?arr.map(([c,v])=>`<div class="item" style="display:block"><div style="display:flex;justify-content:space-between"><span>${esc(c)}</span><span>${brl(v)} · ${Math.round(v/t.s*100)}%</span></div><div class="bar"><i style="width:${v/t.s*100}%"></i></div></div>`).join(""):'<p class="empty">Sem gastos neste mês.</p>';
-  renderCartoes(); renderEmps(); renderProj(); renderMetas();
+  renderCartoes(); renderEmps(); renderProj(); renderMetas(); renderAvisos();
+}
+const vazio=()=>!db.lanc.length&&!db.emps.length&&!db.cartoes.length&&!(+db.saldoIni);
+function renderAvisos(){
+  $("#avisoExemplo").innerHTML=temExemplo()?`<div class="alerta warn">Seu app ainda tem os <b>valores de exemplo</b> do começo (Salário 2.800, Aluguel, Nubank, Cartão da Mãe...). O que você lançou não é apagado.<div class="acoes"><button class="sec" data-exemplo="manter">Manter</button><button class="pri" data-exemplo="apagar">Apagar exemplos</button></div></div>`:"";
+  $("#boasVindas").innerHTML=vazio()?`<div class="card"><h2>Comece por aqui</h2><ol class="passos">
+    <li><b>Seu salário:</b> <button class="link" data-salario>calcule o líquido</button> e lance como ganho mensal.</li>
+    <li><b>Gastos fixos:</b> aluguel, contas, mercado. Toque em <b>+ Gasto</b> e escolha "Todo mês".</li>
+    <li><b>Cartões e empréstimos:</b> nas abas 💳 e 🏦.</li>
+    <li><b>Saldo de hoje:</b> na aba 📈 Previsão, para saber quando sai do vermelho.</li></ol></div>`:"";
 }
 function renderCartoes(){
   const o=ocorrencias(cur);
@@ -374,8 +458,9 @@ function renderProj(){
     if(sai) html=`<div class="alerta bad">Você está no vermelho (${brl(Math.min(ini,rows[0].ac))}).<br><b>Pelo que está lançado, suas contas ficam em dia em ${nomeMes(sai.k)}.</b></div>`;
     else{const falta=-rows[5].ac; html=`<div class="alerta bad">Você está no vermelho e, mantendo o que está lançado, <b>não sai nos próximos 12 meses</b>.<br>Para ficar em dia em 6 meses, precisaria sobrar mais <b>${brl(falta/6)}</b> por mês (ganhando mais ou gastando menos).</div>`;}
   } else if(neg) html=`<div class="alerta warn">Atenção: em <b>${nomeMes(neg.k)}</b> o saldo fica negativo (${brl(neg.ac)}). Vale segurar gastos antes disso.</div>`;
+  else if(!db.lanc.length&&!db.emps.length) html=`<div class="alerta info">Lance seus ganhos e gastos para ver aqui a previsão dos próximos meses.</div>`;
   else html=`<div class="alerta ok">Tudo certo: pelo que está lançado, você fica no azul pelos próximos 12 meses.</div>`;
-  $("#alertaProj").innerHTML=html; $("#alertaTopo").innerHTML=cur===HOJE?html:"";
+  $("#alertaProj").innerHTML=html; $("#alertaTopo").innerHTML=cur===HOJE&&!vazio()?html:"";
 }
 function renderMetas(){
   $("#metas").innerHTML=db.metas.length?db.metas.map(m=>{const p=Math.min(100,m.atual/m.alvo*100);return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between;align-items:center"><span>${esc(m.nome)}</span><span><button class="x" data-addm="${m.id}" aria-label="Guardar valor">+ R$</button><button class="x" data-delm="${m.id}" aria-label="Excluir">✕</button></span></div><div class="d">${brl(m.atual)} de ${brl(m.alvo)} (${Math.round(p)}%)</div><div class="bar"><i style="width:${p}%;background:var(--in)"></i></div></div>`}).join(""):'<p class="empty">Nenhuma meta ainda.</p>';
@@ -407,6 +492,7 @@ function atualizaForm(){
   const cartao=F.forma.value!=="conta";
   $("#blocoParc").classList.toggle("hidden",!cartao);
   $("#blocoAte").classList.toggle("hidden",F.rep.value==="unica");
+  $("#linkSal").classList.toggle("hidden",t!=="in");
   $("#dicaValor").textContent=cartao&&+F.parcelas.value>1?`Valor total da compra. Cada parcela: ${brl((+F.valor.value||0)/+F.parcelas.value)}`:(F.rep.value!=="unica"?"Valor de cada vez (por dia, por semana ou por mês).":"");
 }
 F.addEventListener("input",atualizaForm);F.addEventListener("change",atualizaForm);
@@ -428,6 +514,61 @@ const salvarEmp=()=>{db.emps.push({id:Date.now(),desc:FE.desc.value.trim(),credo
 const FM=$("#frmMeta");
 $("#novaMeta").onclick=()=>{FM.reset();$("#dlgMeta").showModal()};
 const salvarMeta=()=>{db.metas.push({id:Date.now(),nome:FM.nome.value.trim(),alvo:+FM.alvo.value,atual:+FM.atual.value||0});save();render()};
+/* ---------- salário líquido ---------- */
+const FS=$("#frmSal");
+const numS=n=>Math.max(0,+FS[n].value||0);
+const lerSal=()=>({bruto:numS("bruto"),deps:Math.floor(numS("deps")),saude:numS("saude"),odonto:numS("odonto"),vtModo:FS.vtModo.value,vt:numS("vt"),vr:numS("vr"),outros:numS("outros"),pensao:numS("pensao"),prev:numS("prev")});
+let ULT=null;
+function renderSal(){
+  $("#blocoVt").classList.toggle("hidden",FS.vtModo.value!=="v");
+  const x=lerSal(); ULT=null;
+  $("#blocoLancSal").classList.toggle("hidden",!(x.bruto>0)); $("#salLancar").disabled=!(x.bruto>0); $("#salLancar").style.opacity=x.bruto>0?1:.5;
+  if(!(x.bruto>0)){$("#salRes").innerHTML="";return}
+  const c=calcSal(x); ULT={x,c}; const I=c.ir, O=c.out;
+  const faixas=c.fx.map(f=>`${brl(f.de)} a ${brl(f.ate)} × ${pct(f.a)} = ${brl(r2(f.v))}`).join("<br>");
+  const deds=I.tipo==="simplificado"?`desconto simplificado de ${brl(TAB.simpl)}`:[`INSS ${brl(c.inss)}`,x.deps?`${x.deps} dependente${x.deps>1?"s":""} × ${brl(TAB.dep)}`:"",x.pensao?`pensão ${brl(x.pensao)}`:"",x.prev?`previdência ${brl(x.prev)}`:""].filter(Boolean).reduce((t,v,i,arr)=>arr.length>1?(i?t+" + "+v:"("+v):v,"")+(I.tipo!=="simplificado"&&[c.inss,x.deps,x.pensao,x.prev].filter(Boolean).length>1?")":"");
+  const red=c.b<=TAB.red.ate?`Como o salário é de até ${brl(TAB.red.ate)}, a lei dá uma redução de até ${brl(TAB.red.max)}, que zera o imposto.`
+    :c.b<=TAB.red.lim?`Como o salário fica entre ${brl(TAB.red.ate)} e ${brl(TAB.red.lim)}, a lei reduz o imposto em ${brl(TAB.red.a)} − ${String(TAB.red.b).replace(".",",")} × ${brl(c.b)} = <b>${brl(I.red)}</b>${I.red<r2(TAB.red.a-TAB.red.b*c.b)?" (limitado ao imposto)":""}.`
+    :`Acima de ${brl(TAB.red.lim)} não há redução.`;
+  $("#salRes").innerHTML=`<div class="card calc" style="margin:4px 0 0;background:var(--bg)">
+    <div class="lin"><span>Salário bruto</span><span>${brl(c.b)}</span></div>
+    <div class="lin"><span>INSS</span><span class="out">− ${brl(c.inss)}</span></div>
+    <div class="lin"><span>Imposto de Renda</span><span class="out">− ${brl(I.ir)}</span></div>
+    ${c.outros.map(o=>`<div class="lin"><span>${o[0]}</span><span class="out">− ${brl(o[1])}</span></div>`).join("")}
+    <div class="lin tot"><span>Salário líquido</span><span class="${c.liq<0?"out":"in"}">${brl(c.liq)}</span></div>
+    <details style="margin-top:8px"><summary>Ver o passo a passo do cálculo</summary><ol class="passos">
+      <li><b>INSS</b> (cobrado por faixas, cada parte do salário com sua alíquota${c.b>TAB.inss[TAB.inss.length-1][0]?`; acima do teto de ${brl(TAB.inss[TAB.inss.length-1][0])} não desconta mais`:""}):<br>${faixas}<br>Total: <b>${brl(c.inss)}</b> (${pct(c.inss/c.b)} do salário).</li>
+      <li><b>Base do Imposto de Renda:</b> ${brl(c.b)} − ${deds} = <b>${brl(I.base)}</b>.${O.ir>I.ir?`<br><small>Usamos o jeito que dá menos imposto: ${I.tipo==="simplificado"?`desconto simplificado (com as deduções completas daria ${brl(O.ir)} de IR)`:`deduções completas (com o desconto simplificado daria ${brl(O.ir)} de IR)`}.</small>`:""}</li>
+      <li><b>Tabela do IR:</b> ${I.a?`${brl(I.base)} × ${pct(I.a)} − ${brl(I.pd)} = <b>${brl(I.imp)}</b>`:`a base está na faixa isenta (até ${brl(TAB.ir[0][0])}), então o imposto é <b>${brl(0)}</b>`}.</li>
+      <li><b>Redução do IR (lei nova):</b> ${red}<br>Imposto final: ${brl(I.imp)} − ${brl(I.red)} = <b>${brl(I.ir)}</b>.</li>
+      ${c.outros.length?`<li><b>Outros descontos:</b> ${c.outros.map(o=>`${o[0].toLowerCase()} ${brl(o[1])}`).join(", ")}${x.vtModo==="6"?" (vale-transporte = 6% do bruto)":""}.</li>`:""}
+      <li><b>Líquido:</b> ${brl(c.b)} − ${brl(c.inss)} − ${brl(I.ir)}${c.outros.map(o=>" − "+brl(o[1])).join("")} = <b>${brl(c.liq)}</b>.</li>
+    </ol></details>
+    <p class="nota" style="margin-top:8px">⚠️ É uma <b>estimativa</b>. O holerite pode mudar por horas extras, faltas, adicionais, adiantamento ou regras da empresa. Plano de saúde não diminui o IR do mês (só na declaração anual). Tabelas de ${TAB.ano}: ${TAB.fonte}</p>
+  </div>`;
+}
+FS.addEventListener("input",renderSal);FS.addEventListener("change",renderSal);
+function abrirSal(){
+  const d=$("#dlg"); if(d.open) d.close();
+  FS.reset(); const v=db.salario||{};
+  for(const k of ["bruto","deps","saude","odonto","vtModo","vt","vr","outros","pensao","prev","dia"]) if(v[k]!==undefined&&v[k]!==0&&v[k]!=="") FS[k].value=v[k];
+  if(FS.pensao.value||FS.prev.value) FS.querySelector("details").open=true;
+  renderSal(); $("#dlgSal").showModal();
+}
+$("#salLancar").onclick=async()=>{
+  if(!ULT) return; const {x,c}=ULT, dia=Math.min(31,Math.max(1,Math.floor(+FS.dia.value||5)));
+  db.salario={...x,dia}; // lembra os valores para a próxima vez
+  if(c.liq<=0){avisar("O líquido ficou zerado ou negativo. Confira os descontos.");return}
+  const {y,m}=ym(HOJE), inicio=iso(new Date(y,m,Math.min(dia,dim(HOJE))));
+  const antigos=db.lanc.filter(l=>l.tipo==="in"&&l.rep==="mensal"&&l.cat==="Salário"&&(!l.ate||l.ate>=inicio)&&l.data<=inicio);
+  $("#dlgSal").close();
+  if(antigos.length&&await caixa(`Você já tem um salário mensal lançado (${antigos.map(l=>brl(l.valor)).join(", ")}). Trocar pelo líquido de ${brl(c.liq)} a partir deste mês? Os meses passados continuam como estão.`,{ok:"Trocar",cancelar:"Manter os dois"})){
+    const fimAnt=iso(new Date(y,m,0));
+    antigos.forEach(l=>{if(l.data.slice(0,7)===inicio.slice(0,7)) db.lanc=db.lanc.filter(z=>z!==l); else l.ate=fimAnt});
+  }
+  db.lanc.push({id:Date.now(),tipo:"in",desc:"Salário (líquido)",valor:c.liq,cat:"Salário",data:inicio,forma:"conta",parcelas:1,rep:"mensal",ate:null,bruto:c.b});
+  save(); render(); toast(`Salário líquido de ${brl(c.liq)} lançado todo mês, dia ${dia}.`);
+};
 const SALVAR={frm:salvarLanc,frmCartao:salvarCartao,frmEmp:salvarEmp,frmMeta:salvarMeta};
 document.querySelectorAll("dialog form").forEach(f=>f.addEventListener("submit",e=>{e.preventDefault();f.querySelector("[data-salvar]").click()}));
 /* ---------- backup ---------- */
@@ -474,6 +615,9 @@ document.body.addEventListener("click",e=>{
   if(delm) confirmar("Excluir esta meta?").then(ok=>{if(ok){db.metas=db.metas.filter(m=>m.id!=delm);save();render()}});
   if(addm) perguntar("Quanto você guardou? (R$)").then(t=>{let x=String(t||"").trim();if(x.includes(","))x=x.replace(/\./g,"").replace(",",".");const v=parseFloat(x);if(v>0){db.metas.find(m=>m.id==addm).atual+=v;save();render()}});
   if(b.dataset.novo) abrirLanc(b.dataset.novo);
+  if(b.hasAttribute("data-salario")) abrirSal();
+  if(b.dataset.exemplo==="manter"){db.semExemplo=true;save();render()}
+  if(b.dataset.exemplo==="apagar") confirmar("Apagar os valores de exemplo? O que você mesmo lançou continua.","Apagar").then(ok=>{if(ok){apagarExemplos();save();render();toast("Exemplos apagados.")}});
   if(b.dataset.tab){
     document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
     ["inicio","cartoes","dividas","projecao","metas"].forEach(t=>$("#tab-"+t).classList.toggle("hidden",t!==b.dataset.tab));
