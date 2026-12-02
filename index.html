@@ -413,7 +413,8 @@ function render(){
 }
 const vazio=()=>!db.lanc.length&&!db.emps.length&&!db.cartoes.length&&!(+db.saldoIni);
 function renderAvisos(){
-  $("#avisoExemplo").innerHTML=temExemplo()?`<div class="alerta warn">Seu app ainda tem os <b>valores de exemplo</b> do começo (Salário 2.800, Aluguel, Nubank, Cartão da Mãe...). O que você lançou não é apagado.<div class="acoes"><button class="sec" data-exemplo="manter">Manter</button><button class="pri" data-exemplo="apagar">Apagar exemplos</button></div></div>`:"";
+  const saldoEx=+db.saldoIni===-4500&&!db.saldoOk&&!temExemplo();
+  $("#avisoExemplo").innerHTML=(saldoEx?`<div class="alerta warn">O <b>saldo em conta de hoje</b> está em <b>${brl(-4500)}</b>. Esse era o valor de exemplo do começo, e é ele que faz o app dizer que você está no vermelho. É o seu saldo de verdade?<div class="acoes"><button class="sec" data-saldoex="real">É real</button><button class="pri" data-saldoex="zerar">Zerar saldo</button></div></div>`:"")+(temExemplo()?`<div class="alerta warn">Seu app ainda tem os <b>valores de exemplo</b> do começo (Salário 2.800, Aluguel, Nubank, Cartão da Mãe...). O que você lançou não é apagado.<div class="acoes"><button class="sec" data-exemplo="manter">Manter</button><button class="pri" data-exemplo="apagar">Apagar exemplos</button></div></div>`:"");
   $("#boasVindas").innerHTML=vazio()?`<div class="card"><h2>Comece por aqui</h2><ol class="passos">
     <li><b>Seu salário:</b> <button class="link" data-salario>calcule o líquido</button> e lance como ganho mensal.</li>
     <li><b>Gastos fixos:</b> aluguel, contas, mercado. Toque em <b>+ Gasto</b> e escolha "Todo mês".</li>
@@ -455,8 +456,9 @@ function renderProj(){
   const ini=+db.saldoIni||0, neg=rows.find(r=>r.ac<0), sai=ini<0||rows[0].ac<0?rows.find(r=>r.ac>=0):null;
   let html;
   if(ini<0||rows[0].ac<0){
-    if(sai) html=`<div class="alerta bad">Você está no vermelho (${brl(Math.min(ini,rows[0].ac))}).<br><b>Pelo que está lançado, suas contas ficam em dia em ${nomeMes(sai.k)}.</b></div>`;
-    else{const falta=-rows[5].ac; html=`<div class="alerta bad">Você está no vermelho e, mantendo o que está lançado, <b>não sai nos próximos 12 meses</b>.<br>Para ficar em dia em 6 meses, precisaria sobrar mais <b>${brl(falta/6)}</b> por mês (ganhando mais ou gastando menos).</div>`;}
+    const porque=ini<0?`<br>Isso vem do <b>saldo em conta de hoje</b> (${brl(ini)}), informado na aba 📈 Previsão. Se não for o seu saldo real, <button class="link" data-versaldo>corrija aqui</button>.`:`<br>Os gastos deste mês passam dos ganhos.`;
+    if(sai) html=`<div class="alerta bad">Você está no vermelho (${brl(Math.min(ini,rows[0].ac))}).${porque}<br><b>Pelo que está lançado, suas contas ficam em dia em ${nomeMes(sai.k)}.</b></div>`;
+    else{const falta=-rows[5].ac; html=`<div class="alerta bad">Você está no vermelho e, mantendo o que está lançado, <b>não sai nos próximos 12 meses</b>.${porque}<br>Para ficar em dia em 6 meses, precisaria sobrar mais <b>${brl(falta/6)}</b> por mês (ganhando mais ou gastando menos).</div>`;}
   } else if(neg) html=`<div class="alerta warn">Atenção: em <b>${nomeMes(neg.k)}</b> o saldo fica negativo (${brl(neg.ac)}). Vale segurar gastos antes disso.</div>`;
   else if(!db.lanc.length&&!db.emps.length) html=`<div class="alerta info">Lance seus ganhos e gastos para ver aqui a previsão dos próximos meses.</div>`;
   else html=`<div class="alerta ok">Tudo certo: pelo que está lançado, você fica no azul pelos próximos 12 meses.</div>`;
@@ -601,7 +603,7 @@ if(!ARMAZ)$("#avisoArmaz").innerHTML=`<div class="alerta bad">Atenção: aberto 
 if(!window.claude&&ARMAZ&&bkCfg.auto&&Date.now()-bkCfg.desde>BK_INTERVALO&&Date.now()-bkCfg.ultimo>BK_INTERVALO) setTimeout(()=>{try{fazerBackup(true)}catch{}},1500);
 $("#importar").onclick=()=>$("#arqBackup").click();
 $("#arqBackup").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.lanc)||!Array.isArray(d.cartoes))throw 0;if(await confirmar("Substituir os dados deste celular pelos do backup?","Substituir")){db={saldoIni:0,emps:[],metas:[],...d};save();render();avisar("Backup importado.")}}catch{avisar("Esse arquivo não é um backup válido.")}e.target.value=""};
-$("#saldoIni").addEventListener("change",e=>{db.saldoIni=+e.target.value||0;save();render()});
+$("#saldoIni").addEventListener("change",e=>{db.saldoIni=+e.target.value||0;db.saldoOk=true;save();render()});
 
 /* ---------- cliques ---------- */
 document.body.addEventListener("click",e=>{
@@ -616,6 +618,9 @@ document.body.addEventListener("click",e=>{
   if(addm) perguntar("Quanto você guardou? (R$)").then(t=>{let x=String(t||"").trim();if(x.includes(","))x=x.replace(/\./g,"").replace(",",".");const v=parseFloat(x);if(v>0){db.metas.find(m=>m.id==addm).atual+=v;save();render()}});
   if(b.dataset.novo) abrirLanc(b.dataset.novo);
   if(b.hasAttribute("data-salario")) abrirSal();
+  if(b.dataset.saldoex==="real"){db.saldoOk=true;save();render()}
+  if(b.dataset.saldoex==="zerar"){db.saldoIni=0;save();render();toast("Saldo zerado. Se quiser, informe o saldo real na aba 📈 Previsão.")}
+  if(b.hasAttribute("data-versaldo")){document.querySelector('nav button[data-tab="projecao"]').click();setTimeout(()=>{const i=$("#saldoIni");i.scrollIntoView({block:"center"});i.focus();i.select()},50)}
   if(b.dataset.exemplo==="manter"){db.semExemplo=true;save();render()}
   if(b.dataset.exemplo==="apagar") confirmar("Apagar os valores de exemplo? O que você mesmo lançou continua.","Apagar").then(ok=>{if(ok){apagarExemplos();save();render();toast("Exemplos apagados.")}});
   if(b.dataset.tab){
