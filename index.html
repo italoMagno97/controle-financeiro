@@ -260,7 +260,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
 
 <!-- Gasto no cartão -->
 <dialog id="dlgCompra"><form novalidate id="frmCompra">
-  <h2>Incluir gasto no cartão</h2>
+  <h2 id="tituloCompra">Incluir gasto no cartão</h2>
   <label>Cartão<select name="cartao"></select></label>
   <label>O que comprou<input name="desc" required placeholder="Ex.: Mercado, Tênis, Netflix"></label>
   <div class="seg">
@@ -475,7 +475,7 @@ function renderCartoes(){
       ${c.dono==="terceiro"&&tot>0?`<div class="d" style="margin-top:4px">Você deve ${brl(tot)} para ${esc(c.pessoa||"o dono")} neste mês.</div>`:""}
       ${c.limite?`<div class="d" style="margin-top:6px">Limite comprometido: ${brl(usado)} de ${brl(+c.limite)}</div><div class="bar"><i style="width:${Math.min(100,usado/c.limite*100)}%;background:${usado>c.limite?"var(--out)":"var(--pri)"}"></i></div>`:""}
       <div class="acoes" style="margin:10px 0 4px"><button class="pri" data-compra="${c.id}">+ Incluir gasto</button><button class="sec" data-editc="${c.id}" style="flex:0 0 auto;padding:12px 14px" aria-label="Editar cartão">✎</button><button class="sec" data-delc="${c.id}" style="flex:0 0 auto;padding:12px 14px" aria-label="Excluir cartão">🗑</button></div>
-      ${its.length?its.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.rep==="mensal"?`<span class="tag">todo mês</span>`:""}</div><div class="d">${esc(x.info)}</div></div><div class="r">${brl(x.valor)}<button class="x" data-del="${x.id}" aria-label="Excluir compra">✕</button></div></div>`).join(""):`<p class="empty" style="padding:6px 0">Nenhum gasto nesta fatura.</p>`}
+      ${its.length?its.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.rep==="mensal"?`<span class="tag">todo mês</span>`:""}</div><div class="d">${esc(x.info)}</div></div><div class="r">${brl(x.valor)}<button class="x" data-editl="${x.id}" aria-label="Editar compra" title="Editar">✎</button><button class="x" data-del="${x.id}" aria-label="Excluir compra">✕</button></div></div>`).join(""):`<p class="empty" style="padding:6px 0">Nenhum gasto nesta fatura.</p>`}
       <div class="d" style="margin-top:6px">Próximas faturas: ${prox.map(p=>`${nomeMes(p.k,true)} <b>${brl(p.v)}</b>`).join(" · ")}</div>
     </div>`}).join(""):'<p class="empty">Nenhum cartão ainda. Toque em <b>+ Cartão</b> para cadastrar o primeiro.</p>';
 }
@@ -590,19 +590,35 @@ function compraForm(){
   $("#dicaCompra").innerHTML=t;
 }
 FP.addEventListener("input",compraForm);FP.addEventListener("change",compraForm);
-function abrirCompra(id){
-  FP.reset();
+let editL=null;                         // compra sendo editada (null = nova)
+function abrirCompra(id,l){
+  FP.reset(); editL=l||null;
+  $("#tituloCompra").textContent=l?"Editar gasto no cartão":"Incluir gasto no cartão";
   FP.cartao.innerHTML=db.cartoes.map(c=>`<option value="${c.id}">💳 ${esc(c.nome)}${c.dono==="terceiro"?" (de "+esc(c.pessoa||"terceiro")+")":""}</option>`).join("");
   if(id) FP.cartao.value=id;
   FP.cat.innerHTML=CATS.out.map(c=>`<option ${c==="Compras"?"selected":""}>${c}</option>`).join("");
-  FP.data.value=iso(new Date()); compraForm(); marcaSeg(); $("#dlgCompra").showModal();
+  FP.data.value=iso(new Date());
+  if(l){                                // preenche com a compra salva (parcelado = 1 lançamento só, valor total)
+    const n=Math.max(1,+l.parcelas||1);
+    FP.desc.value=l.desc; FP.valor.value=l.valor; FP.data.value=l.data;
+    if(!CATS.out.includes(l.cat)) FP.cat.insertAdjacentHTML("beforeend",`<option>${esc(l.cat)}</option>`);
+    FP.cat.value=l.cat; FP.modo.value=n>1?"parc":"vista"; FP.n.value=n>1?n:2; FP.qual.value="total";
+    FP.assin.checked=l.rep==="mensal";
+  }
+  compraForm(); marcaSeg(); $("#dlgCompra").showModal();
 }
 const salvarCompra=()=>{
   const parc=FP.modo.value==="parc", n=parc?Math.max(2,Math.min(48,Math.floor(+FP.n.value||2))):1, v=+FP.valor.value;
   const total=parc&&FP.qual.value==="parcela"?Math.round(v*n*100)/100:v;
   // mesmo formato dos lançamentos antigos: valor = total da compra, forma = "c"+id do cartão
-  db.lanc.push({id:Date.now(),tipo:"out",desc:FP.desc.value.trim(),valor:total,cat:FP.cat.value,data:FP.data.value,
-    forma:"c"+FP.cartao.value,parcelas:n,rep:!parc&&FP.assin.checked?"mensal":"unica",ate:null});
+  const dados={tipo:"out",desc:FP.desc.value.trim(),valor:total,cat:FP.cat.value,data:FP.data.value,
+    forma:"c"+FP.cartao.value,parcelas:n,rep:!parc&&FP.assin.checked?"mensal":"unica",ate:null};
+  if(editL){
+    // repetição diferente (semanal etc., lançada pelo + Gasto do Início) é mantida se continuar à vista
+    if(!parc&&!FP.assin.checked&&editL.rep&&!["unica","mensal"].includes(editL.rep)){dados.rep=editL.rep;dados.ate=editL.ate||null}
+    if(dados.rep==="mensal"&&editL.rep==="mensal") dados.ate=editL.ate||null;
+    Object.assign(editL,dados); editL=null;       // mesmo id: faturas e previsão recalculam sozinhas
+  }else db.lanc.push({id:Date.now(),...dados});
   save(); render();
 };
 const FE=$("#frmEmp");
@@ -715,6 +731,7 @@ document.body.addEventListener("click",e=>{
   if(b.dataset.pagar){const l=db.lanc.find(z=>z.id==b.dataset.pagar);if(l){delete l.pend;save();render();toast(`"${l.desc}" marcado como pago. Se o saldo da conta mudou, atualize em 📈 Previsão.`)}}
   if(b.dataset.novo) abrirLanc(b.dataset.novo);
   if(b.dataset.compra) abrirCompra(b.dataset.compra);
+  if(b.dataset.editl){const l=db.lanc.find(z=>z.id==b.dataset.editl);if(l)abrirCompra(l.forma.slice(1),l)}
   if(b.dataset.editc) abrirCartao(db.cartoes.find(c=>c.id==b.dataset.editc));
   if(b.hasAttribute("data-salario")) abrirSal();
   if(b.dataset.saldoex==="real"){db.saldoOk=true;save();render()}
