@@ -159,7 +159,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
       <div class="acoes"><button class="sec" id="exportar">Exportar backup</button><button class="sec" id="importar">Importar backup</button></div>
       <input type="file" id="arqBackup" accept="application/json,.json" class="hidden">
     </div>
-    <p class="nota" style="text-align:center">Versão do app: 13</p>
+    <p class="nota" style="text-align:center">Versão do app: 14</p>
   </section>
 
   <!-- METAS -->
@@ -457,7 +457,16 @@ function pendentes(ate=HOJE){             // o que venceu antes do mês "ate" e 
    Começo do mês R: saldoIni − pendências de antes de R. Cada mês seguinte começa com o saldo final do anterior
    (sobra se positivo, dívida se negativo). Pendências de R em diante já estão nas saídas do próprio mês: não descontar de novo.
    Meses antes de R não acumulam (o saldo do banco já inclui eles). */
-const REF=()=>Math.min(HOJE,deChave(db.saldoRef||chave(HOJE)));
+/* v14: com saldo em conta 0 e sem escolha do usuário (db.saldoRefManual), a conta começa sozinha no 1º mês com lançamentos
+   (no máximo 12 meses para trás). Com saldo informado, vale o mês escolhido e aparece um aviso se houver lançamentos antes dele. */
+function primeiroMes(){
+  // lançamento que repete (salário, aluguel) ou empréstimo com data antiga não puxa o início para trás do mês em que foi cadastrado
+  let k=HOJE; for(const l of db.lanc) if(l.data) k=Math.min(k,(l.rep||"unica")==="unica"?mesDe(l):Math.max(mesDe(l),mesCriado(l)));
+  for(const e of db.emps) if(e.primeiro){const p=parse(e.primeiro);k=Math.min(k,Math.max(mk(p.y,p.m),mesCriado(e)))}
+  return Math.max(k,HOJE-12);
+}
+const refAuto=()=>!db.saldoRefManual&&!(+db.saldoIni);
+const REF=()=>refAuto()?primeiroMes():Math.min(HOJE,deChave(db.saldoRef||chave(HOJE)));
 let memo=null;                           // cache por render (totais é caro)
 function inicioDe(k){                    // saldo no começo do mês k (null se k < mês de referência)
   const R=REF(); if(k<R) return null;
@@ -518,7 +527,8 @@ function renderPend(){
 function renderAvisos(){
   renderPend();
   const saldoEx=+db.saldoIni===-4500&&!db.saldoOk&&!temExemplo();
-  $("#avisoExemplo").innerHTML=(saldoEx?`<div class="alerta warn">O <b>saldo em conta de hoje</b> está em <b>${brl(-4500)}</b>. Esse era o valor de exemplo do começo, e é ele que faz o app dizer que você está no vermelho. É o seu saldo de verdade?<div class="acoes"><button class="sec" data-saldoex="real">É real</button><button class="pri" data-saldoex="zerar">Zerar saldo</button></div></div>`:"")+(temExemplo()?`<div class="alerta warn">Seu app ainda tem os <b>valores de exemplo</b> do começo (Salário 2.800, Aluguel, Nubank, Cartão da Mãe...). O que você lançou não é apagado.<div class="acoes"><button class="sec" data-exemplo="manter">Manter</button><button class="pri" data-exemplo="apagar">Apagar exemplos</button></div></div>`:"");
+  const R=REF(), pm=primeiroMes(), avRef=pm<R&&db.refAvisoOk!==chave(pm)+">"+chave(R);
+  $("#avisoExemplo").innerHTML=(avRef?`<div class="alerta warn">Você tem lançamentos em <b>${nomeMes(pm)}</b>${R-1>pm?` a ${nomeMes(R-1)}`:""}, mas a conta só começa em <b>${nomeMes(R)}</b> (o mês do saldo em conta informado, ${brl(+db.saldoIni||0)}). Por isso a sobra ou dívida desses meses não passa adiante.<br>Se esse saldo é o do banco <b>hoje</b>, deixe assim (senão conta duas vezes). Se ele é de antes desses lançamentos, conte a partir de ${nomeMes(pm)}.<div class="acoes"><button class="sec" data-refok="${chave(pm)}>${chave(R)}">Deixar assim</button><button class="pri" data-refde="${chave(pm)}">Contar desde ${nomeMes(pm,true)}</button></div></div>`:"")+(saldoEx?`<div class="alerta warn">O <b>saldo em conta de hoje</b> está em <b>${brl(-4500)}</b>. Esse era o valor de exemplo do começo, e é ele que faz o app dizer que você está no vermelho. É o seu saldo de verdade?<div class="acoes"><button class="sec" data-saldoex="real">É real</button><button class="pri" data-saldoex="zerar">Zerar saldo</button></div></div>`:"")+(temExemplo()?`<div class="alerta warn">Seu app ainda tem os <b>valores de exemplo</b> do começo (Salário 2.800, Aluguel, Nubank, Cartão da Mãe...). O que você lançou não é apagado.<div class="acoes"><button class="sec" data-exemplo="manter">Manter</button><button class="pri" data-exemplo="apagar">Apagar exemplos</button></div></div>`:"");
   $("#boasVindas").innerHTML=vazio()?`<div class="card"><h2>Comece por aqui</h2><ol class="passos">
     <li><b>Seu salário:</b> <button class="link" data-salario>calcule o líquido</button> e lance como ganho mensal.</li>
     <li><b>Gastos fixos:</b> aluguel, contas, mercado. Toque em <b>+ Gasto</b> e escolha "Todo mês".</li>
@@ -792,7 +802,7 @@ if(!window.claude&&ARMAZ&&bkCfg.auto&&Date.now()-bkCfg.desde>BK_INTERVALO&&Date.
 $("#importar").onclick=()=>$("#arqBackup").click();
 $("#arqBackup").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.lanc)||!Array.isArray(d.cartoes))throw 0;if(await confirmar("Substituir os dados deste celular pelos do backup?","Substituir")){db={saldoIni:0,emps:[],metas:[],...d};prepara();save();render();avisar("Backup importado.")}}catch{avisar("Esse arquivo não é um backup válido.")}e.target.value=""};
 $("#saldoIni").addEventListener("change",e=>{db.saldoIni=+e.target.value||0;db.saldoOk=true;save();render()});
-$("#saldoRef").addEventListener("change",e=>{db.saldoRef=e.target.value;save();render();toast("O saldo em conta agora vale para o começo de "+nomeMes(deChave(e.target.value))+".")});
+$("#saldoRef").addEventListener("change",e=>{db.saldoRef=e.target.value;db.saldoRefManual=true;save();render();toast("O saldo em conta agora vale para o começo de "+nomeMes(deChave(e.target.value))+".")});
 
 /* ---------- cliques ---------- */
 document.body.addEventListener("click",e=>{
@@ -827,6 +837,8 @@ document.body.addEventListener("click",e=>{
   if(b.dataset.editl){const l=db.lanc.find(z=>z.id==b.dataset.editl);if(l)abrirCompra(l.forma.slice(1),l)}
   if(b.dataset.editc) abrirCartao(db.cartoes.find(c=>c.id==b.dataset.editc));
   if(b.hasAttribute("data-salario")) abrirSal();
+  if(b.dataset.refde){db.saldoRef=b.dataset.refde;db.saldoRefManual=true;save();render();toast("Pronto: a conta começa em "+nomeMes(deChave(b.dataset.refde))+".")}
+  if(b.dataset.refok){db.refAvisoOk=b.dataset.refok;save();render()}
   if(b.dataset.saldoex==="real"){db.saldoOk=true;save();render()}
   if(b.dataset.saldoex==="zerar"){db.saldoIni=0;save();render();toast("Saldo zerado. Se quiser, informe o saldo real na aba 📈 Previsão.")}
   if(b.hasAttribute("data-versaldo")){document.querySelector('nav button[data-tab="projecao"]').click();setTimeout(()=>{const i=$("#saldoIni");i.scrollIntoView({block:"center"});i.focus();i.select()},50)}
