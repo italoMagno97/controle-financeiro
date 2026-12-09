@@ -117,6 +117,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
         <div><small>Saídas</small><div class="out" id="tOut"></div></div>
         <div><small>Saldo acumulado</small><div id="acum"></div></div>
       </div>
+      <div class="d" id="faltaMes" style="margin-top:8px;font-size:14px"></div>
     </div>
     <div class="card"><h2>Lançamentos do mês</h2><div id="lista"></div></div>
     <div class="card"><h2>Gastos por categoria</h2><div id="porCat"></div></div>
@@ -148,7 +149,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
       <div class="dupla">
         <label>Saldo em conta hoje (R$)<input id="saldoIni" type="number" step="0.01" inputmode="decimal"></label>
       </div>
-      <p class="nota" style="margin-top:8px">Use um valor negativo se você já está devendo (cheque especial). A previsão parte deste saldo, soma o resultado de cada mês e leva o que sobrou (ou faltou) para o mês seguinte. Gastos avulsos de meses anteriores marcados como <b>a pagar</b> também entram, como pendentes.</p>
+      <p class="nota" style="margin-top:8px">Use um valor negativo se você já está devendo (cheque especial). A previsão parte deste saldo, soma o resultado de cada mês e leva o que sobrou (ou faltou) para o mês seguinte. Também entram, como pendentes, o que venceu em meses anteriores e ainda não foi marcado como pago: gastos avulsos <b>a pagar</b> e parcelas de cartão e de empréstimo.</p>
     </div>
 
     <div class="card">
@@ -160,7 +161,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
       <div class="acoes"><button class="sec" id="exportar">Exportar backup</button><button class="sec" id="importar">Importar backup</button></div>
       <input type="file" id="arqBackup" accept="application/json,.json" class="hidden">
     </div>
-    <p class="nota" style="text-align:center">Versão do app: 11</p>
+    <p class="nota" style="text-align:center">Versão do app: 12</p>
   </section>
 
   <!-- METAS -->
@@ -339,6 +340,22 @@ let cur=HOJE;
 /* ---------- dados: instalação nova começa vazia ---------- */
 let db=load("fin2",null);
 if(!db){db={saldoIni:0,cartoes:[],lanc:[],emps:[],metas:[]};save()}
+/* ---------- parcela paga ou não (cartão e empréstimo) ----------
+   Cada compra no cartão e cada empréstimo pode ter "pagos": {"2026-12":true,...} (mês em que a parcela/fatura vence).
+   Sem marca: parcelas que venceram antes de db.pagosDesde (mês em que esta função chegou ao app) ou antes de o item
+   ser cadastrado contam como pagas, para o saldo de quem já usava o app não mudar. Dali em diante, sem marca = a pagar. */
+const chave=k=>{const {y,m}=ym(k);return y+"-"+String(m+1).padStart(2,"0")};
+const deChave=s=>{const [y,m]=String(s).split("-").map(Number);return mk(y,m-1)};
+function prepara(){ if(!db.pagosDesde){db.pagosDesde=chave(HOJE);save()} }
+const mesCriado=x=>x.id>=1e12?mk(new Date(x.id).getFullYear(),new Date(x.id).getMonth()):0;
+const corte=x=>Math.max(deChave(db.pagosDesde||chave(HOJE)),mesCriado(x));
+const pago=(x,k)=>{const v=x.pagos&&x.pagos[chave(k)];return v!==undefined?!!v:k<corte(x)};
+function marcaPago(x,k,v){              // guarda só o que difere do padrão
+  if(v===(k<corte(x))){if(x.pagos){delete x.pagos[chave(k)];if(!Object.keys(x.pagos).length)delete x.pagos}}
+  else (x.pagos=x.pagos||{})[chave(k)]=v;
+}
+const itemDe=o=>o.emp?db.emps.find(e=>e.id===o.emp):db.lanc.find(l=>l.id===o.id);
+prepara();
 // versões antigas criavam exemplos com ids pequenos (1, 2, 3...). Itens do usuário usam a data/hora como id.
 const EX=1000;
 const temExemplo=()=>!db.semExemplo&&(db.lanc.some(l=>l.id<EX)||db.cartoes.some(c=>c.id<EX)||db.emps.some(e=>e.id<EX)||db.metas.some(m=>m.id<EX));
@@ -407,7 +424,7 @@ function ocorrencias(k){
       const n=Math.max(1,+l.parcelas||1);
       for(let pk=k-n-1;pk<=k;pk++) for(const dia of diasNoMes(l,pk)){
         const i=k-mesVencimento(c,pk,dia);
-        if(i>=0&&i<n) out.push({id:l.id,tipo:"out",cat:l.cat,valor:l.valor/n,dia:Math.min(c.venc,dim(k)),cartao:c,
+        if(i>=0&&i<n) out.push({id:l.id,k,pago:pago(l,k),tipo:"out",cat:l.cat,valor:l.valor/n,dia:Math.min(c.venc,dim(k)),cartao:c,
           rep:l.rep,desc:l.desc,info:(n>1?`parcela ${i+1}/${n}`:l.rep==="mensal"?"assinatura":"à vista")+" · "+c.nome});
       }
     }else{
@@ -419,7 +436,7 @@ function ocorrencias(k){
   for(const e of db.emps){
     if(e.recebido>0&&e.dataReceb){const r=parse(e.dataReceb); if(mk(r.y,r.m)===k) out.push({emp:e.id,tipo:"in",cat:"Empréstimo",valor:+e.recebido,dia:r.d,desc:e.desc,info:"valor recebido"});}
     const p=parse(e.primeiro), i=k-mk(p.y,p.m);
-    if(i>=0&&i<e.n) out.push({emp:e.id,tipo:"out",cat:"Empréstimo",valor:+e.parcela,dia:Math.min(p.d,dim(k)),desc:e.desc,info:`parcela ${i+1}/${e.n}`+(e.credor?` · ${e.credor}`:"")});
+    if(i>=0&&i<e.n) out.push({emp:e.id,k,pago:pago(e,k),tipo:"out",cat:"Empréstimo",valor:+e.parcela,dia:Math.min(p.d,dim(k)),desc:e.desc,info:`parcela ${i+1}/${e.n}`+(e.credor?` · ${e.credor}`:"")});
   }
   return out.sort((a,b)=>b.dia-a.dia);
 }
@@ -427,7 +444,16 @@ function totais(k){const o=ocorrencias(k);const i=o.filter(x=>x.tipo==="in").red
 /* gasto avulso (não repete, sem cartão) marcado como "a pagar". Lançamentos antigos não têm a marca = pagos. */
 const aPagar=l=>!!l.pend&&l.tipo==="out"&&(l.rep||"unica")==="unica"&&!cartaoDe(l);
 const mesDe=l=>{const d=parse(l.data);return mk(d.y,d.m)};
-function pendentes(){const ls=db.lanc.filter(l=>aPagar(l)&&mesDe(l)<HOJE).sort((a,b)=>a.data<b.data?-1:1);return {ls,tot:ls.reduce((s,l)=>s+l.valor,0)}}
+function pendentes(){
+  const ls=db.lanc.filter(l=>aPagar(l)&&mesDe(l)<HOJE).sort((a,b)=>a.data<b.data?-1:1);
+  // parcelas de cartão e de empréstimo que venceram em meses anteriores e não foram marcadas como pagas
+  let k0=Math.min(HOJE,deChave(db.pagosDesde||chave(HOJE)));
+  for(const x of [...db.lanc,...db.emps]) for(const [c,v] of Object.entries(x.pagos||{})) if(v===false) k0=Math.min(k0,deChave(c));
+  const ps=[]; for(let k=Math.max(k0,HOJE-240);k<HOJE;k++) ocorrencias(k).forEach(o=>{if((o.cartao||o.emp)&&o.tipo==="out"&&!o.pago) ps.push(o)});
+  ps.sort((a,b)=>a.k-b.k||a.dia-b.dia);
+  const tl=ls.reduce((s,l)=>s+l.valor,0), tp=ps.reduce((s,o)=>s+o.valor,0);
+  return {ls,ps,tot:tl+tp,n:ls.length+ps.length};
+}
 const saldoBase=()=>(+db.saldoIni||0)-pendentes().tot;   // saldo de hoje menos o que ficou pendente de meses anteriores
 function acumulado(k){                 // saldo no fim do mês k, partindo do saldo de hoje (início do mês atual)
   let s=saldoBase(); for(let x=HOJE;x<=k;x++) s+=totais(x).r; return s;
@@ -439,21 +465,30 @@ function render(){
   const t=totais(cur);
   $("#resMes").textContent=brl(t.r); $("#resMes").className="big "+(t.r<0?"out":"in");
   $("#tIn").textContent=brl(t.i); $("#tOut").textContent=brl(t.s);
+  const falta=faltaPagar(t.o);
+  $("#faltaMes").innerHTML=cur>HOJE?"":falta?`Falta pagar neste mês: <b class="out">${brl(falta)}</b> <small>(o que está marcado como a pagar)</small>`:t.s?`Tudo pago neste mês ✓`:"";
   const ac=cur>=HOJE?acumulado(cur):null;
   $("#acum").textContent=ac===null?"—":brl(ac); $("#acum").className=ac<0?"out":"";
-  $("#lista").innerHTML=t.o.length?t.o.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.cartao?`<span class="tag">💳</span>`:""}${x.emp?`<span class="tag">🏦</span>`:""}${x.pend?`<span class="tag" style="background:var(--warnbg);color:var(--warn)">a pagar</span>`:""}</div><div class="d">dia ${x.dia} · ${esc(x.cat)}${x.info?" · "+esc(x.info):""}</div></div><div class="r"><span class="${x.tipo}">${x.tipo==="in"?"+":"−"} ${brl(x.valor)}</span>${x.pend?`<button class="x" data-pagar="${x.id}" aria-label="Marcar como pago" title="Marcar como pago">✔</button>`:""}${x.cartao?`<button class="x" data-editl="${x.id}" aria-label="Editar compra" title="Editar">✎</button>`:""}${x.id?`<button class="x" data-del="${x.id}" aria-label="Excluir">✕</button>`:""}</div></div>`).join(""):'<p class="empty">Nada neste mês. Toque em + para lançar.</p>';
+  $("#lista").innerHTML=t.o.length?t.o.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.cartao?`<span class="tag">💳</span>`:""}${x.emp?`<span class="tag">🏦</span>`:""}${x.pend||(x.k!==undefined&&x.tipo==="out"&&!x.pago&&x.k<=HOJE)?TAG_APAGAR:""}${x.k!==undefined&&x.pago?TAG_PAGO:""}</div><div class="d">dia ${x.dia} · ${esc(x.cat)}${x.info?" · "+esc(x.info):""}</div></div><div class="r"><span class="${x.tipo}">${x.tipo==="in"?"+":"−"} ${brl(x.valor)}</span>${x.pend?`<button class="x" data-pagar="${x.id}" aria-label="Marcar como pago" title="Marcar como pago">✔</button>`:""}${x.k!==undefined&&x.tipo==="out"&&!x.pago&&x.k<=HOJE?`<button class="x" ${refPag(x)} aria-label="Marcar como pago" title="Marcar como pago">✔</button>`:""}${x.cartao?`<button class="x" data-editl="${x.id}" aria-label="Editar compra" title="Editar">✎</button>`:""}${x.id?`<button class="x" data-del="${x.id}" aria-label="Excluir">✕</button>`:""}</div></div>`).join(""):'<p class="empty">Nada neste mês. Toque em + para lançar.</p>';
   const cat={}; t.o.filter(x=>x.tipo==="out").forEach(x=>cat[x.cat]=(cat[x.cat]||0)+x.valor);
   const arr=Object.entries(cat).sort((a,b)=>b[1]-a[1]);
   $("#porCat").innerHTML=arr.length?arr.map(([c,v])=>`<div class="item" style="display:block"><div style="display:flex;justify-content:space-between"><span>${esc(c)}</span><span>${brl(v)} · ${Math.round(v/t.s*100)}%</span></div><div class="bar"><i style="width:${v/t.s*100}%"></i></div></div>`).join(""):'<p class="empty">Sem gastos neste mês.</p>';
   renderCartoes(); renderEmps(); renderProj(); renderMetas(); renderAvisos();
 }
+const TAG_APAGAR=`<span class="tag" style="background:var(--warnbg);color:var(--warn)">a pagar</span>`, TAG_PAGO=`<span class="tag" style="background:var(--okbg);color:var(--in)">pago ✓</span>`;
+const faltaPagar=os=>os.filter(o=>o.tipo==="out"&&(o.pend||(o.k!==undefined&&!o.pago))).reduce((s,o)=>s+o.valor,0);
 const vazio=()=>!db.lanc.length&&!db.emps.length&&!db.cartoes.length&&!(+db.saldoIni);
 let verPend=false;
+const btnPag=(attr,txt="Paguei")=>`<button class="sec" ${attr} style="border:0;padding:6px 10px;border-radius:8px;margin-left:6px">${txt}</button>`;
+const refPag=o=>`data-pagk="${o.emp?"E":"L"}:${o.emp||o.id}:${o.k}"`;
+const dataBR=s=>s.split("-").reverse().join("/");
 function renderPend(){
-  const {ls,tot}=pendentes();
-  const html=ls.length?`<div class="alerta warn">Você tem <b>${brl(tot)}</b> em valores pendentes de meses anteriores (${ls.length} ${ls.length>1?"gastos":"gasto"} avulso${ls.length>1?"s":""} ainda não pago${ls.length>1?"s":""}). Esse valor já está descontado da previsão.
+  const {ls,ps,tot,n}=pendentes();
+  const linhas=[...ls.map(l=>({k:mesDe(l),html:`<div class="item"><div><div>${esc(l.desc)}</div><div class="d">${dataBR(l.data)} · ${esc(l.cat)}</div></div><div class="r"><b class="out">${brl(l.valor)}</b> ${btnPag(`data-pagar="${l.id}"`)}</div></div>`})),
+    ...ps.map(o=>({k:o.k,html:`<div class="item"><div><div>${esc(o.desc)}<span class="tag">${o.cartao?"💳":"🏦"}</span></div><div class="d">${o.cartao?`fatura de ${fmtData(o.k)} · `:`venceu dia ${o.dia} de ${fmtData(o.k)} · `}${esc(o.info)}</div></div><div class="r"><b class="out">${brl(o.valor)}</b> ${btnPag(refPag(o))}</div></div>`}))].sort((a,b)=>a.k-b.k);
+  const html=n?`<div class="alerta warn">Você tem <b>${brl(tot)}</b> em valores pendentes de meses anteriores (${n} ${n>1?"itens":"item"} ainda não pago${n>1?"s":""}: gastos a pagar, parcelas de cartão ou de empréstimo). Esse valor já está descontado da previsão.
     <div><button class="link" data-verpend>${verPend?"Esconder lista":"Ver lista"}</button></div>
-    ${verPend?ls.map(l=>`<div class="item"><div><div>${esc(l.desc)}</div><div class="d">${l.data.split("-").reverse().join("/")} · ${esc(l.cat)}</div></div><div class="r"><b class="out">${brl(l.valor)}</b> <button class="sec" data-pagar="${l.id}" style="border:0;padding:6px 10px;border-radius:8px;margin-left:6px">Paguei</button></div></div>`).join(""):""}</div>`:"";
+    ${verPend?linhas.map(x=>x.html).join(""):""}</div>`:"";
   $("#avisoPend").innerHTML=html; $("#avisoPendProj").innerHTML=html;
 }
 function renderAvisos(){
@@ -470,28 +505,38 @@ const doCartao=(k,c)=>ocorrencias(k).filter(x=>x.cartao&&x.cartao.id===c.id);
 function renderCartoes(){
   $("#tituloFaturas").textContent="Faturas de "+nomeMes(cur);
   $("#cartoes").innerHTML=db.cartoes.length?db.cartoes.map(c=>{
-    const its=doCartao(cur,c), tot=its.reduce((s,x)=>s+x.valor,0);
+    const its=doCartao(cur,c), tot=its.reduce((s,x)=>s+x.valor,0), falta=faltaPagar(its);
     // limite usado: fatura deste mês + parcelas futuras (assinaturas recorrentes não contam no futuro)
     let usado=0; for(let k=cur;k<cur+48;k++) usado+=doCartao(k,c).filter(x=>k===cur||x.rep!=="mensal").reduce((s,x)=>s+x.valor,0);
     const prox=[1,2,3].map(i=>({k:cur+i,v:doCartao(cur+i,c).reduce((s,x)=>s+x.valor,0)}));
     return `<div style="padding:12px 0;border-top:1px solid var(--line)">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><b>${esc(c.nome)}</b>${c.dono==="terceiro"?`<span class="tag">de ${esc(c.pessoa||"terceiro")}</span>`:""}<div class="d">fecha dia ${c.fech} · vence dia ${c.venc}</div></div>
-      <div class="r"><small>fatura</small><br><b class="out">${brl(tot)}</b></div></div>
-      ${c.dono==="terceiro"&&tot>0?`<div class="d" style="margin-top:4px">Você deve ${brl(tot)} para ${esc(c.pessoa||"o dono")} neste mês.</div>`:""}
+      <div class="r"><small>fatura</small><br><b class="out">${brl(tot)}</b>${tot?`<br>${falta?`<small class="out">falta ${brl(falta)}</small>`:`<small class="in">paga ✓</small>`}`:""}</div></div>
+      ${c.dono==="terceiro"&&tot>0?`<div class="d" style="margin-top:4px">${falta?`Você deve ${brl(falta)} para ${esc(c.pessoa||"o dono")} desta fatura.`:`Você já acertou esta fatura com ${esc(c.pessoa||"o dono")}.`}</div>`:""}
+      ${its.length?(falta?`<div class="acoes" style="margin:10px 0 0"><button class="pri" style="background:var(--in)" data-pagfat="${c.id}">✓ Paguei a fatura (${brl(falta)})</button></div>${falta<tot?`<div class="d" style="margin-top:4px">Já pago: ${brl(tot-falta)}. Falta: <b class="out">${brl(falta)}</b>.</div>`:""}`
+        :`<div class="alerta ok" style="margin:10px 0 0;padding:8px 12px">Fatura paga ✓ <button class="link" data-despfat="${c.id}" style="margin-left:6px">desfazer</button></div>`):""}
       ${c.limite?`<div class="d" style="margin-top:6px">Limite comprometido: ${brl(usado)} de ${brl(+c.limite)}</div><div class="bar"><i style="width:${Math.min(100,usado/c.limite*100)}%;background:${usado>c.limite?"var(--out)":"var(--pri)"}"></i></div>`:""}
       <div class="acoes" style="margin:10px 0 4px"><button class="pri" data-compra="${c.id}">+ Incluir gasto</button><button class="sec" data-editc="${c.id}" style="flex:0 0 auto;padding:12px 14px" aria-label="Editar cartão">✎</button><button class="sec" data-delc="${c.id}" style="flex:0 0 auto;padding:12px 14px" aria-label="Excluir cartão">🗑</button></div>
-      ${its.length?its.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.rep==="mensal"?`<span class="tag">todo mês</span>`:""}</div><div class="d">${esc(x.info)}</div></div><div class="r">${brl(x.valor)}<button class="x" data-editl="${x.id}" aria-label="Editar compra" title="Editar">✎</button><button class="x" data-del="${x.id}" aria-label="Excluir compra">✕</button></div></div>`).join(""):`<p class="empty" style="padding:6px 0">Nenhum gasto nesta fatura.</p>`}
+      ${its.length?its.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.rep==="mensal"?`<span class="tag">todo mês</span>`:""}</div><div class="d">${esc(x.info)}</div><div style="margin-top:4px">${x.pago?`${TAG_PAGO} <button class="link" style="font-size:12px" data-despk="L:${x.id}:${x.k}">desfazer</button>`:`${cur<=HOJE?TAG_APAGAR:""}<button class="link" style="font-size:13px;margin-left:4px" ${refPag(x)}>${/^parcela/.test(x.info)?"Paguei a parcela":"Paguei"}</button>`}</div></div><div class="r">${brl(x.valor)}<button class="x" data-editl="${x.id}" aria-label="Editar compra" title="Editar">✎</button><button class="x" data-del="${x.id}" aria-label="Excluir compra">✕</button></div></div>`).join(""):`<p class="empty" style="padding:6px 0">Nenhum gasto nesta fatura.</p>`}
       <div class="d" style="margin-top:6px">Próximas faturas: ${prox.map(p=>`${nomeMes(p.k,true)} <b>${brl(p.v)}</b>`).join(" · ")}</div>
     </div>`}).join(""):'<p class="empty">Nenhum cartão ainda. Toque em <b>+ Cartão</b> para cadastrar o primeiro.</p>';
 }
+let verParc=new Set();                   // empréstimos com a lista de parcelas aberta
 function renderEmps(){
   $("#emps").innerHTML=db.emps.length?db.emps.map(e=>{
-    const p=parse(e.primeiro), pagas=Math.max(0,Math.min(e.n,HOJE-mk(p.y,p.m)+(hoje.getDate()>=p.d?1:0)));
-    const rest=(e.n-pagas)*e.parcela, fim=mk(p.y,p.m)+e.n-1;
+    const p=parse(e.primeiro), k0=mk(p.y,p.m), fim=k0+e.n-1;
+    const ps=[...Array(Math.max(0,+e.n||0))].map((_,i)=>({i,k:k0+i,pago:pago(e,k0+i)}));
+    const pagas=ps.filter(x=>x.pago).length, atras=ps.filter(x=>!x.pago&&x.k<HOJE), doMes=ps.find(x=>x.k===HOJE);
+    const rest=(e.n-pagas)*e.parcela, dia=k=>Math.min(p.d,dim(k));
+    const linha=x=>`<div class="item"><div><div>Parcela ${x.i+1}/${e.n}</div><div class="d">vence ${String(dia(x.k)).padStart(2,"0")}/${String(ym(x.k).m+1).padStart(2,"0")}/${ym(x.k).y}${!x.pago&&x.k<HOJE?` · <span class="out">atrasada</span>`:""}</div></div><div class="r">${brl(+e.parcela)} ${x.pago?`${TAG_PAGO}<button class="link" style="font-size:12px;margin-left:4px" data-despk="E:${e.id}:${x.k}">desfazer</button>`:btnPag(`data-pagk="E:${e.id}:${x.k}"`)}</div></div>`;
     return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between"><div><b>${esc(e.desc)}</b>${e.credor?`<span class="tag">${esc(e.credor)}</span>`:""}</div><button class="x" data-dele="${e.id}" aria-label="Excluir">✕</button></div>
       <div class="d">${pagas} de ${e.n} parcelas de ${brl(+e.parcela)} pagas · termina em ${nomeMes(fim)}</div>
       <div class="bar"><i style="width:${pagas/e.n*100}%;background:var(--in)"></i></div>
-      <div class="d" style="margin-top:4px">Falta pagar: <b class="out">${brl(rest)}</b>${e.recebido?` · custo total ${brl(e.n*e.parcela)} para ${brl(+e.recebido)} recebidos (${brl(e.n*e.parcela-e.recebido)} de juros)`:""}</div></div>`}).join(""):'<p class="empty">Nenhum empréstimo cadastrado.</p>';
+      <div class="d" style="margin-top:4px">Falta pagar: <b class="out">${brl(rest)}</b>${e.recebido?` · custo total ${brl(e.n*e.parcela)} para ${brl(+e.recebido)} recebidos (${brl(e.n*e.parcela-e.recebido)} de juros)`:""}</div>
+      ${atras.length?`<div class="alerta warn" style="margin:8px 0 0;padding:8px 12px">${atras.length} parcela${atras.length>1?"s":""} atrasada${atras.length>1?"s":""} (${brl(atras.length*e.parcela)}). ${atras.length===1?btnPag(`data-pagk="E:${e.id}:${atras[0].k}"`,"Paguei a parcela"):`Veja na lista abaixo.`}</div>`:""}
+      ${doMes?`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px"><span style="font-size:14px">Parcela deste mês (${doMes.i+1}/${e.n})</span>${doMes.pago?`<span>${TAG_PAGO}<button class="link" style="font-size:12px;margin-left:4px" data-despk="E:${e.id}:${doMes.k}">desfazer</button></span>`:btnPag(`data-pagk="E:${e.id}:${doMes.k}"`,"Paguei a parcela")}</div>`:""}
+      <div><button class="link" data-verparc="${e.id}" style="margin-top:6px;font-size:13px">${verParc.has(e.id)?"Esconder parcelas":"Ver todas as parcelas"}</button></div>
+      ${verParc.has(e.id)?ps.map(linha).join(""):""}</div>`}).join(""):'<p class="empty">Nenhum empréstimo cadastrado.</p>';
 }
 function renderProj(){
   $("#saldoIni").value=db.saldoIni;
@@ -718,7 +763,7 @@ if(!ARMAZ)$("#avisoArmaz").innerHTML=`<div class="alerta bad">Atenção: aberto 
 // automático: ao abrir, se ligado e passou 12h desde o último (no máximo 2 por dia)
 if(!window.claude&&ARMAZ&&bkCfg.auto&&Date.now()-bkCfg.desde>BK_INTERVALO&&Date.now()-bkCfg.ultimo>BK_INTERVALO) setTimeout(()=>{try{fazerBackup(true)}catch{}},1500);
 $("#importar").onclick=()=>$("#arqBackup").click();
-$("#arqBackup").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.lanc)||!Array.isArray(d.cartoes))throw 0;if(await confirmar("Substituir os dados deste celular pelos do backup?","Substituir")){db={saldoIni:0,emps:[],metas:[],...d};save();render();avisar("Backup importado.")}}catch{avisar("Esse arquivo não é um backup válido.")}e.target.value=""};
+$("#arqBackup").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.lanc)||!Array.isArray(d.cartoes))throw 0;if(await confirmar("Substituir os dados deste celular pelos do backup?","Substituir")){db={saldoIni:0,emps:[],metas:[],...d};prepara();save();render();avisar("Backup importado.")}}catch{avisar("Esse arquivo não é um backup válido.")}e.target.value=""};
 $("#saldoIni").addEventListener("change",e=>{db.saldoIni=+e.target.value||0;db.saldoOk=true;save();render()});
 
 /* ---------- cliques ---------- */
@@ -733,6 +778,21 @@ document.body.addEventListener("click",e=>{
   if(delm) confirmar("Excluir esta meta?").then(ok=>{if(ok){db.metas=db.metas.filter(m=>m.id!=delm);save();render()}});
   if(addm) perguntar("Quanto você guardou? (R$)").then(t=>{let x=String(t||"").trim();if(x.includes(","))x=x.replace(/\./g,"").replace(",",".");const v=parseFloat(x);if(v>0){db.metas.find(m=>m.id==addm).atual+=v;save();render()}});
   if(b.hasAttribute("data-verpend")){verPend=!verPend;renderPend()}
+  if(b.dataset.verparc){const id=+b.dataset.verparc;verParc.has(id)?verParc.delete(id):verParc.add(id);renderEmps()}
+  if(b.dataset.pagk||b.dataset.despk){                    // uma parcela: "L:id:k" (compra no cartão) ou "E:id:k" (empréstimo)
+    const v=!!b.dataset.pagk, [t,id,k]=(b.dataset.pagk||b.dataset.despk).split(":");
+    const x=(t==="E"?db.emps:db.lanc).find(z=>z.id==id);
+    if(x){marcaPago(x,+k,v);save();render();toast(v?`"${x.desc}" (${fmtData(+k)}) marcado como pago.${+k<HOJE?" Se o saldo da conta mudou, atualize em 📈 Previsão.":""}`:`Pagamento desfeito: "${x.desc}" voltou para a pagar.`)}
+  }
+  if(b.dataset.pagfat||b.dataset.despfat){                // fatura inteira do mês que está na tela
+    const v=!!b.dataset.pagfat, c=db.cartoes.find(z=>z.id==(b.dataset.pagfat||b.dataset.despfat)); if(!c) return;
+    const its=doCartao(cur,c).filter(o=>o.pago!==v), k=cur;
+    its.forEach(o=>{const l=itemDe(o);if(l)marcaPago(l,k,v)}); save(); render();
+    if(v){const w=document.createElement("div");w.className="toast";w.innerHTML=`Fatura ${esc(c.nome)} de ${fmtData(k)} marcada como paga. <button class="link" style="color:inherit;margin-left:6px">Desfazer</button>`;
+      w.querySelector("button").onclick=()=>{its.forEach(o=>{const l=itemDe(o);if(l)marcaPago(l,k,false)});save();render();w.remove()};
+      document.body.appendChild(w);setTimeout(()=>w.remove(),7000)}
+    else toast(`Fatura ${c.nome} de ${fmtData(k)} voltou para a pagar.`);
+  }
   if(b.dataset.pagar){const l=db.lanc.find(z=>z.id==b.dataset.pagar);if(l){delete l.pend;save();render();toast(`"${l.desc}" marcado como pago. Se o saldo da conta mudou, atualize em 📈 Previsão.`)}}
   if(b.dataset.novo) abrirLanc(b.dataset.novo);
   if(b.dataset.compra) abrirCompra(b.dataset.compra);
@@ -760,7 +820,7 @@ if(window.claude&&claude.use){(async()=>{
     const [cdb,usr]=await Promise.all([claude.use("db"),claude.use("user")]); if(!cdb||!usr) return;
     const ref=cdb.doc("data/users/"+(await usr.id())+"/financas"), snap=await ref.get();
     NUVEM=ref; $("#notaNuvem").hidden=false; $("#linhaAutoBk").hidden=true; $("#avisoArmaz").innerHTML="";
-    if(snap.exists){const d=snap.data();try{const v=JSON.parse(d.json);if(v&&Array.isArray(v.lanc)){db=v;try{localStorage.setItem("fin2",d.json)}catch{}render()}}catch{}}
+    if(snap.exists){const d=snap.data();try{const v=JSON.parse(d.json);if(v&&Array.isArray(v.lanc)){db=v;prepara();try{localStorage.setItem("fin2",d.json)}catch{}render()}}catch{}}
     else save();
   }catch(e){}
 })()}
