@@ -156,6 +156,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
       <div class="acoes"><button class="sec" id="exportar">Exportar backup</button><button class="sec" id="importar">Importar backup</button></div>
       <input type="file" id="arqBackup" accept="application/json,.json" class="hidden">
     </div>
+    <p class="nota" style="text-align:center">Versão do app: 10</p>
   </section>
 
   <!-- METAS -->
@@ -436,7 +437,7 @@ function render(){
   $("#tIn").textContent=brl(t.i); $("#tOut").textContent=brl(t.s);
   const ac=cur>=HOJE?acumulado(cur):null;
   $("#acum").textContent=ac===null?"—":brl(ac); $("#acum").className=ac<0?"out":"";
-  $("#lista").innerHTML=t.o.length?t.o.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.cartao?`<span class="tag">💳</span>`:""}${x.emp?`<span class="tag">🏦</span>`:""}${x.pend?`<span class="tag" style="background:var(--warnbg);color:var(--warn)">a pagar</span>`:""}</div><div class="d">dia ${x.dia} · ${esc(x.cat)}${x.info?" · "+esc(x.info):""}</div></div><div class="r"><span class="${x.tipo}">${x.tipo==="in"?"+":"−"} ${brl(x.valor)}</span>${x.pend?`<button class="x" data-pagar="${x.id}" aria-label="Marcar como pago" title="Marcar como pago">✔</button>`:""}${x.id?`<button class="x" data-del="${x.id}" aria-label="Excluir">✕</button>`:""}</div></div>`).join(""):'<p class="empty">Nada neste mês. Toque em + para lançar.</p>';
+  $("#lista").innerHTML=t.o.length?t.o.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.cartao?`<span class="tag">💳</span>`:""}${x.emp?`<span class="tag">🏦</span>`:""}${x.pend?`<span class="tag" style="background:var(--warnbg);color:var(--warn)">a pagar</span>`:""}</div><div class="d">dia ${x.dia} · ${esc(x.cat)}${x.info?" · "+esc(x.info):""}</div></div><div class="r"><span class="${x.tipo}">${x.tipo==="in"?"+":"−"} ${brl(x.valor)}</span>${x.pend?`<button class="x" data-pagar="${x.id}" aria-label="Marcar como pago" title="Marcar como pago">✔</button>`:""}${x.cartao?`<button class="x" data-editl="${x.id}" aria-label="Editar compra" title="Editar">✎</button>`:""}${x.id?`<button class="x" data-del="${x.id}" aria-label="Excluir">✕</button>`:""}</div></div>`).join(""):'<p class="empty">Nada neste mês. Toque em + para lançar.</p>';
   const cat={}; t.o.filter(x=>x.tipo==="out").forEach(x=>cat[x.cat]=(cat[x.cat]||0)+x.valor);
   const arr=Object.entries(cat).sort((a,b)=>b[1]-a[1]);
   $("#porCat").innerHTML=arr.length?arr.map(([c,v])=>`<div class="item" style="display:block"><div style="display:flex;justify-content:space-between"><span>${esc(c)}</span><span>${brl(v)} · ${Math.round(v/t.s*100)}%</span></div><div class="bar"><i style="width:${v/t.s*100}%"></i></div></div>`).join(""):'<p class="empty">Sem gastos neste mês.</p>';
@@ -759,7 +760,12 @@ if(window.claude&&claude.use){(async()=>{
     else save();
   }catch(e){}
 })()}
-else if("serviceWorker" in navigator&&location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
+else if("serviceWorker" in navigator&&location.protocol==="https:") {
+  // quando sai versão nova, a página recarrega sozinha uma vez para já mostrar a novidade
+  const tinha=!!navigator.serviceWorker.controller; let rec=false;
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(tinha&&!rec){rec=true;location.reload()}});
+  navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>r.update()).catch(()=>{});
+}
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch{}
 </script>
 </body>
