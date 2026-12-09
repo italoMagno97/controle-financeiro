@@ -120,8 +120,9 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
 
   <!-- CARTÕES -->
   <section id="tab-cartoes" class="hidden">
-    <div class="card"><h2>Faturas deste mês <button id="novoCartao">+ Cartão</button></h2><div id="cartoes"></div></div>
-    <p class="nota">Cartão de terceiro: um cartão de outra pessoa que você usou. O valor entra como dívida com essa pessoa no mês em que a fatura dela vence.</p>
+    <div class="card"><h2><span id="tituloFaturas">Faturas</span> <button id="novoCartao">+ Cartão</button></h2><div id="cartoes"></div></div>
+    <p class="nota">Use as setas ‹ › lá em cima para ver as faturas de outros meses. Compra parcelada aparece sozinha em cada fatura até a última parcela.</p>
+    <p class="nota" style="margin-top:6px">Cartão de outra pessoa: compras que você fez no cartão dela. O valor entra como dívida com essa pessoa no mês em que a fatura vence.</p>
   </section>
 
   <!-- DÍVIDAS -->
@@ -163,7 +164,6 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
   </section>
 </main>
 
-<button class="fab hidden" id="fab" aria-label="Nova compra">+</button>
 <nav>
   <button data-tab="inicio" class="on"><span>🏠</span>Início</button>
   <button data-tab="cartoes"><span>💳</span>Cartões</button>
@@ -189,7 +189,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
     <label>Forma de pagamento<select name="forma"></select></label>
   </div>
   <label id="blocoPago" class="chk"><input type="checkbox" name="pago" checked>Já está pago</label>
-  <label id="blocoParc" class="hidden">Número de parcelas<input name="parcelas" type="number" min="1" max="48" value="1" inputmode="numeric"></label>
+  <label id="blocoParc" class="hidden">Número de parcelas (1 = à vista)<input name="parcelas" type="number" min="1" max="48" value="1" inputmode="numeric"></label>
   <label>Repetir<select name="rep">
     <option value="unica">Não repete</option>
     <option value="diaria">Todo dia</option>
@@ -243,7 +243,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
 
 <!-- Cartão -->
 <dialog id="dlgCartao"><form novalidate id="frmCartao">
-  <h2>Novo cartão</h2>
+  <h2 id="tituloCartao">Novo cartão</h2>
   <label>Nome do cartão<input name="nome" required placeholder="Ex.: Nubank, Itaú"></label>
   <div class="seg">
     <label><input type="radio" name="dono" value="meu" checked>Meu</label>
@@ -255,6 +255,29 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
     <label>Dia que vence<input name="venc" type="number" min="1" max="31" value="10" required inputmode="numeric"></label>
   </div>
   <label>Limite (opcional)<input name="limite" type="number" step="0.01" inputmode="decimal"></label>
+  <div class="acoes"><button type="button" class="sec" data-close>Cancelar</button><button type="button" class="pri" data-salvar>Salvar</button></div>
+</form></dialog>
+
+<!-- Gasto no cartão -->
+<dialog id="dlgCompra"><form novalidate id="frmCompra">
+  <h2>Incluir gasto no cartão</h2>
+  <label>Cartão<select name="cartao"></select></label>
+  <label>O que comprou<input name="desc" required placeholder="Ex.: Mercado, Tênis, Netflix"></label>
+  <div class="seg">
+    <label><input type="radio" name="modo" value="vista" checked>À vista</label>
+    <label><input type="radio" name="modo" value="parc">Parcelado</label>
+  </div>
+  <div id="blocoNParc" class="dupla hidden">
+    <label>Nº de parcelas<input name="n" type="number" min="2" max="48" value="2" inputmode="numeric"></label>
+    <label>O valor é<select name="qual"><option value="total">Total da compra</option><option value="parcela">De cada parcela</option></select></label>
+  </div>
+  <div class="dupla">
+    <label>Valor (R$)<input name="valor" type="number" step="0.01" min="0.01" required inputmode="decimal"></label>
+    <label>Data da compra<input name="data" type="date" required></label>
+  </div>
+  <label>Categoria<select name="cat"></select></label>
+  <label id="blocoAssin" class="chk"><input type="checkbox" name="assin">Repete todo mês (assinatura)</label>
+  <div class="alerta info" id="dicaCompra" style="margin:0"></div>
   <div class="acoes"><button type="button" class="sec" data-close>Cancelar</button><button type="button" class="pri" data-salvar>Salvar</button></div>
 </form></dialog>
 
@@ -380,7 +403,7 @@ function ocorrencias(k){
       for(let pk=k-n-1;pk<=k;pk++) for(const dia of diasNoMes(l,pk)){
         const i=k-mesVencimento(c,pk,dia);
         if(i>=0&&i<n) out.push({id:l.id,tipo:"out",cat:l.cat,valor:l.valor/n,dia:Math.min(c.venc,dim(k)),cartao:c,
-          rep:l.rep,desc:l.desc,info:(n>1?`parcela ${i+1}/${n} · `:"")+c.nome});
+          rep:l.rep,desc:l.desc,info:(n>1?`parcela ${i+1}/${n}`:l.rep==="mensal"?"assinatura":"à vista")+" · "+c.nome});
       }
     }else{
       const dias=diasNoMes(l,k); if(!dias.length) continue;
@@ -438,19 +461,23 @@ function renderAvisos(){
     <li><b>Cartões e empréstimos:</b> nas abas 💳 e 🏦.</li>
     <li><b>Saldo de hoje:</b> na aba 📈 Previsão, para saber quando sai do vermelho.</li></ol></div>`:"";
 }
+const doCartao=(k,c)=>ocorrencias(k).filter(x=>x.cartao&&x.cartao.id===c.id);
 function renderCartoes(){
-  const o=ocorrencias(cur);
+  $("#tituloFaturas").textContent="Faturas de "+nomeMes(cur);
   $("#cartoes").innerHTML=db.cartoes.length?db.cartoes.map(c=>{
-    const its=o.filter(x=>x.cartao&&x.cartao.id===c.id), tot=its.reduce((s,x)=>s+x.valor,0);
+    const its=doCartao(cur,c), tot=its.reduce((s,x)=>s+x.valor,0);
     // limite usado: fatura deste mês + parcelas futuras (assinaturas recorrentes não contam no futuro)
-    let usado=0; for(let k=cur;k<cur+48;k++) usado+=ocorrencias(k).filter(x=>x.cartao&&x.cartao.id===c.id&&(k===cur||x.rep==="unica")).reduce((s,x)=>s+x.valor,0);
-    return `<div style="padding:10px 0;border-top:1px solid var(--line)">
-      <div style="display:flex;justify-content:space-between;align-items:center"><div><b>${esc(c.nome)}</b>${c.dono==="terceiro"?`<span class="tag">de ${esc(c.pessoa||"terceiro")}</span>`:""}<div class="d">fecha dia ${c.fech} · vence dia ${c.venc}</div></div>
-      <div class="r"><b class="out">${brl(tot)}</b><button class="x" data-delc="${c.id}" aria-label="Excluir cartão">✕</button></div></div>
+    let usado=0; for(let k=cur;k<cur+48;k++) usado+=doCartao(k,c).filter(x=>k===cur||x.rep!=="mensal").reduce((s,x)=>s+x.valor,0);
+    const prox=[1,2,3].map(i=>({k:cur+i,v:doCartao(cur+i,c).reduce((s,x)=>s+x.valor,0)}));
+    return `<div style="padding:12px 0;border-top:1px solid var(--line)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><b>${esc(c.nome)}</b>${c.dono==="terceiro"?`<span class="tag">de ${esc(c.pessoa||"terceiro")}</span>`:""}<div class="d">fecha dia ${c.fech} · vence dia ${c.venc}</div></div>
+      <div class="r"><small>fatura</small><br><b class="out">${brl(tot)}</b></div></div>
       ${c.dono==="terceiro"&&tot>0?`<div class="d" style="margin-top:4px">Você deve ${brl(tot)} para ${esc(c.pessoa||"o dono")} neste mês.</div>`:""}
       ${c.limite?`<div class="d" style="margin-top:6px">Limite comprometido: ${brl(usado)} de ${brl(+c.limite)}</div><div class="bar"><i style="width:${Math.min(100,usado/c.limite*100)}%;background:${usado>c.limite?"var(--out)":"var(--pri)"}"></i></div>`:""}
-      ${its.map(x=>`<div class="item"><div><div>${esc(x.desc)}</div><div class="d">${esc(x.info)}</div></div><div class="r">${brl(x.valor)}</div></div>`).join("")}
-    </div>`}).join(""):'<p class="empty">Nenhum cartão cadastrado.</p>';
+      <div class="acoes" style="margin:10px 0 4px"><button class="pri" data-compra="${c.id}">+ Incluir gasto</button><button class="sec" data-editc="${c.id}" style="flex:0 0 auto;padding:12px 14px" aria-label="Editar cartão">✎</button><button class="sec" data-delc="${c.id}" style="flex:0 0 auto;padding:12px 14px" aria-label="Excluir cartão">🗑</button></div>
+      ${its.length?its.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.rep==="mensal"?`<span class="tag">todo mês</span>`:""}</div><div class="d">${esc(x.info)}</div></div><div class="r">${brl(x.valor)}<button class="x" data-del="${x.id}" aria-label="Excluir compra">✕</button></div></div>`).join(""):`<p class="empty" style="padding:6px 0">Nenhum gasto nesta fatura.</p>`}
+      <div class="d" style="margin-top:6px">Próximas faturas: ${prox.map(p=>`${nomeMes(p.k,true)} <b>${brl(p.v)}</b>`).join(" · ")}</div>
+    </div>`}).join(""):'<p class="empty">Nenhum cartão ainda. Toque em <b>+ Cartão</b> para cadastrar o primeiro.</p>';
 }
 function renderEmps(){
   $("#emps").innerHTML=db.emps.length?db.emps.map(e=>{
@@ -518,7 +545,6 @@ function atualizaForm(){
 }
 F.addEventListener("input",atualizaForm);F.addEventListener("change",atualizaForm);
 const abrirLanc=t=>{F.reset();if(t)F.tipo.value=t;F.data.value=iso(new Date());atualizaForm();marcaSeg();$("#dlg").showModal()};
-$("#fab").onclick=()=>abrirLanc("out");
 const salvarLanc=()=>{
   const cartao=F.forma.value!=="conta";
   db.lanc.push({id:Date.now(),tipo:F.tipo.value,desc:F.desc.value.trim(),valor:+F.valor.value,cat:F.cat.value,data:F.data.value,
@@ -528,8 +554,57 @@ const salvarLanc=()=>{
 };
 const FC=$("#frmCartao");
 FC.addEventListener("change",()=>$("#blocoDono").classList.toggle("hidden",FC.dono.value!=="terceiro"));
-$("#novoCartao").onclick=()=>{FC.reset();$("#blocoDono").classList.add("hidden");marcaSeg();$("#dlgCartao").showModal()};
-const salvarCartao=()=>{db.cartoes.push({id:Date.now(),nome:FC.nome.value.trim(),dono:FC.dono.value,pessoa:FC.pessoa.value.trim(),fech:+FC.fech.value,venc:+FC.venc.value,limite:+FC.limite.value||null});save();render()};
+let editC=null;                         // cartão sendo editado (null = novo)
+function abrirCartao(c){
+  FC.reset(); editC=c||null; $("#tituloCartao").textContent=c?"Editar cartão":"Novo cartão";
+  if(c){FC.nome.value=c.nome;FC.dono.value=c.dono||"meu";FC.pessoa.value=c.pessoa||"";FC.fech.value=c.fech;FC.venc.value=c.venc;FC.limite.value=c.limite||""}
+  $("#blocoDono").classList.toggle("hidden",FC.dono.value!=="terceiro");marcaSeg();$("#dlgCartao").showModal();
+}
+$("#novoCartao").onclick=()=>abrirCartao(null);
+const dia31=v=>Math.min(31,Math.max(1,Math.floor(+v||1)));
+const salvarCartao=()=>{
+  const dados={nome:FC.nome.value.trim(),dono:FC.dono.value,pessoa:FC.pessoa.value.trim(),fech:dia31(FC.fech.value),venc:dia31(FC.venc.value),limite:+FC.limite.value||null};
+  if(editC){Object.assign(editC,dados);save();render();return}
+  const c={id:Date.now(),...dados}; db.cartoes.push(c); save(); render();
+  setTimeout(()=>caixa(`Cartão ${c.nome} salvo. Quer incluir um gasto nele agora?`,{ok:"Incluir gasto",cancelar:"Agora não"}).then(ok=>{if(ok)abrirCompra(c.id)}),50);
+};
+/* ---------- gasto no cartão: à vista ou parcelado ---------- */
+const FP=$("#frmCompra");
+const fmtData=k=>nomeMes(k,true)+"/"+ym(k).y;
+function compraForm(){
+  const c=db.cartoes.find(x=>x.id==FP.cartao.value), parc=FP.modo.value==="parc";
+  $("#blocoNParc").classList.toggle("hidden",!parc); $("#blocoAssin").classList.toggle("hidden",parc);
+  const n=parc?Math.max(2,Math.min(48,Math.floor(+FP.n.value||2))):1, v=+FP.valor.value||0;
+  const total=parc&&FP.qual.value==="parcela"?v*n:v, cada=total/n;
+  if(!c||!FP.data.value){$("#dicaCompra").innerHTML="";return}
+  const d=parse(FP.data.value), k1=mesVencimento(c,mk(d.y,d.m),d.d), kn=k1+n-1;
+  let t;
+  if(!parc&&FP.assin.checked) t=`Entra em todas as faturas a partir da que vence em <b>${fmtData(k1)}</b> (dia ${c.venc}).`;
+  else if(!parc) t=`Entra na fatura que vence em <b>${fmtData(k1)}</b> (dia ${c.venc}).`;
+  else{
+    t=`<b>${n}x de ${brl(cada)}</b>${v?` (total ${brl(total)})`:""}, nas faturas de <b>${fmtData(k1)}</b> a <b>${fmtData(kn)}</b>.`;
+    const pagas=Math.max(0,Math.min(n,HOJE-k1));
+    if(pagas) t+=` As ${pagas} primeiras já venceram; ${n-pagas>0?`faltam ${n-pagas}.`:"nenhuma falta."}`;
+  }
+  if(d.d>c.fech) t+=`<br><small>Comprou depois do dia ${c.fech} (fechamento), então vai para a fatura seguinte.</small>`;
+  $("#dicaCompra").innerHTML=t;
+}
+FP.addEventListener("input",compraForm);FP.addEventListener("change",compraForm);
+function abrirCompra(id){
+  FP.reset();
+  FP.cartao.innerHTML=db.cartoes.map(c=>`<option value="${c.id}">💳 ${esc(c.nome)}${c.dono==="terceiro"?" (de "+esc(c.pessoa||"terceiro")+")":""}</option>`).join("");
+  if(id) FP.cartao.value=id;
+  FP.cat.innerHTML=CATS.out.map(c=>`<option ${c==="Compras"?"selected":""}>${c}</option>`).join("");
+  FP.data.value=iso(new Date()); compraForm(); marcaSeg(); $("#dlgCompra").showModal();
+}
+const salvarCompra=()=>{
+  const parc=FP.modo.value==="parc", n=parc?Math.max(2,Math.min(48,Math.floor(+FP.n.value||2))):1, v=+FP.valor.value;
+  const total=parc&&FP.qual.value==="parcela"?Math.round(v*n*100)/100:v;
+  // mesmo formato dos lançamentos antigos: valor = total da compra, forma = "c"+id do cartão
+  db.lanc.push({id:Date.now(),tipo:"out",desc:FP.desc.value.trim(),valor:total,cat:FP.cat.value,data:FP.data.value,
+    forma:"c"+FP.cartao.value,parcelas:n,rep:!parc&&FP.assin.checked?"mensal":"unica",ate:null});
+  save(); render();
+};
 const FE=$("#frmEmp");
 $("#novoEmp").onclick=()=>{FE.reset();FE.primeiro.value=iso(new Date());$("#dlgEmp").showModal()};
 const salvarEmp=()=>{db.emps.push({id:Date.now(),desc:FE.desc.value.trim(),credor:FE.credor.value.trim(),parcela:+FE.parcela.value,n:+FE.n.value,primeiro:FE.primeiro.value,recebido:+FE.recebido.value||0,dataReceb:FE.dataReceb.value||null});save();render()};
@@ -591,7 +666,7 @@ $("#salLancar").onclick=async()=>{
   db.lanc.push({id:Date.now(),tipo:"in",desc:"Salário (líquido)",valor:c.liq,cat:"Salário",data:inicio,forma:"conta",parcelas:1,rep:"mensal",ate:null,bruto:c.b});
   save(); render(); toast(`Salário líquido de ${brl(c.liq)} lançado todo mês, dia ${dia}.`);
 };
-const SALVAR={frm:salvarLanc,frmCartao:salvarCartao,frmEmp:salvarEmp,frmMeta:salvarMeta};
+const SALVAR={frm:salvarLanc,frmCartao:salvarCartao,frmCompra:salvarCompra,frmEmp:salvarEmp,frmMeta:salvarMeta};
 document.querySelectorAll("dialog form").forEach(f=>f.addEventListener("submit",e=>{e.preventDefault();f.querySelector("[data-salvar]").click()}));
 /* ---------- backup ---------- */
 const BK_INTERVALO=12*36e5, BK_VELHO=7*864e5;
@@ -639,6 +714,8 @@ document.body.addEventListener("click",e=>{
   if(b.hasAttribute("data-verpend")){verPend=!verPend;renderPend()}
   if(b.dataset.pagar){const l=db.lanc.find(z=>z.id==b.dataset.pagar);if(l){delete l.pend;save();render();toast(`"${l.desc}" marcado como pago. Se o saldo da conta mudou, atualize em 📈 Previsão.`)}}
   if(b.dataset.novo) abrirLanc(b.dataset.novo);
+  if(b.dataset.compra) abrirCompra(b.dataset.compra);
+  if(b.dataset.editc) abrirCartao(db.cartoes.find(c=>c.id==b.dataset.editc));
   if(b.hasAttribute("data-salario")) abrirSal();
   if(b.dataset.saldoex==="real"){db.saldoOk=true;save();render()}
   if(b.dataset.saldoex==="zerar"){db.saldoIni=0;save();render();toast("Saldo zerado. Se quiser, informe o saldo real na aba 📈 Previsão.")}
@@ -648,7 +725,6 @@ document.body.addEventListener("click",e=>{
   if(b.dataset.tab){
     document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
     ["inicio","cartoes","dividas","projecao","metas"].forEach(t=>$("#tab-"+t).classList.toggle("hidden",t!==b.dataset.tab));
-    $("#fab").classList.toggle("hidden",!["cartoes"].includes(b.dataset.tab));
     window.scrollTo(0,0);
   }
 });
