@@ -110,13 +110,10 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
     <div class="acoes" style="margin:0 0 12px"><button class="pri" style="background:var(--in)" data-novo="in">+ Ganho</button><button class="pri" style="background:var(--out)" data-novo="out">+ Gasto</button></div>
     <div class="acoes" style="margin:0 0 12px"><button class="sec" data-salario>🧮 Calcular salário líquido</button></div>
     <div class="card">
-      <small>Resultado do mês (entradas − saídas)</small>
+      <small id="resTit">Saldo do mês</small>
       <div class="big" id="resMes"></div>
-      <div class="row">
-        <div><small>Entradas</small><div class="in" id="tIn"></div></div>
-        <div><small>Saídas</small><div class="out" id="tOut"></div></div>
-        <div><small>Saldo acumulado</small><div id="acum"></div></div>
-      </div>
+      <div id="contaMes"></div>
+      <div class="d" id="regraMes" style="margin-top:8px"></div>
       <div class="d" id="faltaMes" style="margin-top:8px;font-size:14px"></div>
     </div>
     <div class="card"><h2>Lançamentos do mês</h2><div id="lista"></div></div>
@@ -147,9 +144,10 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
     <div class="card">
       <h2>Ponto de partida</h2>
       <div class="dupla">
-        <label>Saldo em conta hoje (R$)<input id="saldoIni" type="number" step="0.01" inputmode="decimal"></label>
+        <label>Saldo em conta (R$)<input id="saldoIni" type="number" step="0.01" inputmode="decimal"></label>
+        <label>No começo de<select id="saldoRef"></select></label>
       </div>
-      <p class="nota" style="margin-top:8px">Use um valor negativo se você já está devendo (cheque especial). A previsão parte deste saldo, soma o resultado de cada mês e leva o que sobrou (ou faltou) para o mês seguinte. Também entram, como pendentes, o que venceu em meses anteriores e ainda não foi marcado como pago: gastos avulsos <b>a pagar</b> e parcelas de cartão e de empréstimo.</p>
+      <p class="nota" style="margin-top:8px">Use um valor negativo se você já está devendo (cheque especial). <b>Como o saldo passa de um mês para o outro:</b> o app parte deste saldo, no começo do mês escolhido, soma o resultado de cada mês e leva o que sobrou (<b>sobra</b>) ou faltou (<b>dívida</b>) para o mês seguinte, como a linha "Sobra/Dívida de ..." no Início. Meses antes do mês escolhido não entram na conta, porque o saldo do banco já inclui eles. Se atualizar o saldo com o valor do banco de hoje, escolha o mês atual. Também entram, como pendentes, o que venceu em meses anteriores e ainda não foi marcado como pago: gastos avulsos <b>a pagar</b> e parcelas de cartão e de empréstimo.</p>
     </div>
 
     <div class="card">
@@ -161,7 +159,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
       <div class="acoes"><button class="sec" id="exportar">Exportar backup</button><button class="sec" id="importar">Importar backup</button></div>
       <input type="file" id="arqBackup" accept="application/json,.json" class="hidden">
     </div>
-    <p class="nota" style="text-align:center">Versão do app: 12</p>
+    <p class="nota" style="text-align:center">Versão do app: 13</p>
   </section>
 
   <!-- METAS -->
@@ -346,7 +344,7 @@ if(!db){db={saldoIni:0,cartoes:[],lanc:[],emps:[],metas:[]};save()}
    ser cadastrado contam como pagas, para o saldo de quem já usava o app não mudar. Dali em diante, sem marca = a pagar. */
 const chave=k=>{const {y,m}=ym(k);return y+"-"+String(m+1).padStart(2,"0")};
 const deChave=s=>{const [y,m]=String(s).split("-").map(Number);return mk(y,m-1)};
-function prepara(){ if(!db.pagosDesde){db.pagosDesde=chave(HOJE);save()} }
+function prepara(){ let m=0; if(!db.pagosDesde){db.pagosDesde=chave(HOJE);m=1} if(!db.saldoRef){db.saldoRef=chave(HOJE);m=1} if(m)save() }
 const mesCriado=x=>x.id>=1e12?mk(new Date(x.id).getFullYear(),new Date(x.id).getMonth()):0;
 const corte=x=>Math.max(deChave(db.pagosDesde||chave(HOJE)),mesCriado(x));
 const pago=(x,k)=>{const v=x.pagos&&x.pagos[chave(k)];return v!==undefined?!!v:k<corte(x)};
@@ -444,31 +442,57 @@ function totais(k){const o=ocorrencias(k);const i=o.filter(x=>x.tipo==="in").red
 /* gasto avulso (não repete, sem cartão) marcado como "a pagar". Lançamentos antigos não têm a marca = pagos. */
 const aPagar=l=>!!l.pend&&l.tipo==="out"&&(l.rep||"unica")==="unica"&&!cartaoDe(l);
 const mesDe=l=>{const d=parse(l.data);return mk(d.y,d.m)};
-function pendentes(){
-  const ls=db.lanc.filter(l=>aPagar(l)&&mesDe(l)<HOJE).sort((a,b)=>a.data<b.data?-1:1);
+function pendentes(ate=HOJE){             // o que venceu antes do mês "ate" e não foi pago
+  const ls=db.lanc.filter(l=>aPagar(l)&&mesDe(l)<ate).sort((a,b)=>a.data<b.data?-1:1);
   // parcelas de cartão e de empréstimo que venceram em meses anteriores e não foram marcadas como pagas
-  let k0=Math.min(HOJE,deChave(db.pagosDesde||chave(HOJE)));
+  let k0=Math.min(ate,deChave(db.pagosDesde||chave(HOJE)));
   for(const x of [...db.lanc,...db.emps]) for(const [c,v] of Object.entries(x.pagos||{})) if(v===false) k0=Math.min(k0,deChave(c));
-  const ps=[]; for(let k=Math.max(k0,HOJE-240);k<HOJE;k++) ocorrencias(k).forEach(o=>{if((o.cartao||o.emp)&&o.tipo==="out"&&!o.pago) ps.push(o)});
+  const ps=[]; for(let k=Math.max(k0,ate-240);k<ate;k++) ocorrencias(k).forEach(o=>{if((o.cartao||o.emp)&&o.tipo==="out"&&!o.pago) ps.push(o)});
   ps.sort((a,b)=>a.k-b.k||a.dia-b.dia);
   const tl=ls.reduce((s,l)=>s+l.valor,0), tp=ps.reduce((s,o)=>s+o.valor,0);
   return {ls,ps,tot:tl+tp,n:ls.length+ps.length};
 }
-const saldoBase=()=>(+db.saldoIni||0)-pendentes().tot;   // saldo de hoje menos o que ficou pendente de meses anteriores
-function acumulado(k){                 // saldo no fim do mês k, partindo do saldo de hoje (início do mês atual)
-  let s=saldoBase(); for(let x=HOJE;x<=k;x++) s+=totais(x).r; return s;
+/* ---------- saldo que passa de um mês para o outro ----------
+   db.saldoIni = saldo em conta no começo do mês db.saldoRef ("AAAA-MM"; sem o campo = mês atual na 1ª abertura da v13).
+   Começo do mês R: saldoIni − pendências de antes de R. Cada mês seguinte começa com o saldo final do anterior
+   (sobra se positivo, dívida se negativo). Pendências de R em diante já estão nas saídas do próprio mês: não descontar de novo.
+   Meses antes de R não acumulam (o saldo do banco já inclui eles). */
+const REF=()=>Math.min(HOJE,deChave(db.saldoRef||chave(HOJE)));
+let memo=null;                           // cache por render (totais é caro)
+function inicioDe(k){                    // saldo no começo do mês k (null se k < mês de referência)
+  const R=REF(); if(k<R) return null;
+  if(!memo) memo={base:(+db.saldoIni||0)-pendentes(R).tot,ini:{}};
+  if(k in memo.ini) return memo.ini[k];
+  let s=memo.base; for(let x=R;x<k;x++){ s+=totais(x).r; memo.ini[x+1]=s }
+  return memo.ini[k]=s;
+}
+const saldoBase=()=>inicioDe(HOJE);      // como o mês atual começa
+function acumulado(k){const s=inicioDe(k);return s===null?null:s+totais(k).r}  // saldo no fim do mês k
+const sinal=v=>(v<0?"− ":"+ ")+brl(Math.abs(v));
+function veioDe(k){                      // linha "Sobra/Dívida de <mês anterior>" do mês k
+  const R=REF(), v=inicioDe(k); if(v===null) return null;
+  if(k>R) return {v,tit:v<0?`Dívida de ${nomeMes(k-1)}`:`Sobra de ${nomeMes(k-1)}`,d:v<0?"dívida antiga, pendente do mês anterior":"o que sobrou do mês passado, somado aos ganhos"};
+  const pR=pendentes(R).tot, si=+db.saldoIni||0;
+  return {v,tit:v<0?`Dívida de ${nomeMes(k-1)}`:`Sobra de ${nomeMes(k-1)}`,
+    d:`saldo em conta no começo de ${nomeMes(R)}: ${brl(si)}${pR?` − pendentes de meses anteriores ${brl(pR)}`:""}`};
 }
 
 /* ---------- telas ---------- */
 function render(){
+  memo=null;
   $("#mesLbl").textContent=nomeMes(cur);
   const t=totais(cur);
-  $("#resMes").textContent=brl(t.r); $("#resMes").className="big "+(t.r<0?"out":"in");
-  $("#tIn").textContent=brl(t.i); $("#tOut").textContent=brl(t.s);
+  const v=veioDe(cur), fim=v?v.v+t.r:t.r, R=REF();
+  $("#resTit").textContent=v?`Saldo no fim de ${nomeMes(cur)} (sobra ou dívida do mês anterior + entradas − saídas)`:"Resultado do mês (entradas − saídas)";
+  $("#resMes").textContent=brl(fim); $("#resMes").className="big "+(fim<0?"out":"in");
+  const lin=(tit,d,val,cls)=>`<div class="item"><div><div>${tit}</div>${d?`<div class="d">${d}</div>`:""}</div><div class="r"><b class="${cls}">${val}</b></div></div>`;
+  $("#contaMes").innerHTML=(v?lin(v.tit,v.d,sinal(v.v),v.v<0?"out":"in"):"")
+    +lin("Entradas do mês","",`+ ${brl(t.i)}`,"in")+lin("Saídas do mês","",`− ${brl(t.s)}`,"out")
+    +(v?lin("Resultado só deste mês","",sinal(t.r),t.r<0?"out":"in"):"");
+  $("#regraMes").innerHTML=v?(fim<0?`Se nada mudar, <b class="out">${brl(-fim)}</b> passa para ${nomeMes(cur+1)} como dívida.`:`Se nada mudar, <b class="in">${brl(fim)}</b> passa para ${nomeMes(cur+1)} como sobra.`)
+    :`Meses antes de ${nomeMes(R)} não passam saldo adiante: o saldo em conta que você informou já inclui eles. <button class="link" data-versaldo>Mudar</button>`;
   const falta=faltaPagar(t.o);
   $("#faltaMes").innerHTML=cur>HOJE?"":falta?`Falta pagar neste mês: <b class="out">${brl(falta)}</b> <small>(o que está marcado como a pagar)</small>`:t.s?`Tudo pago neste mês ✓`:"";
-  const ac=cur>=HOJE?acumulado(cur):null;
-  $("#acum").textContent=ac===null?"—":brl(ac); $("#acum").className=ac<0?"out":"";
   $("#lista").innerHTML=t.o.length?t.o.map(x=>`<div class="item"><div><div>${esc(x.desc)}${x.cartao?`<span class="tag">💳</span>`:""}${x.emp?`<span class="tag">🏦</span>`:""}${x.pend||(x.k!==undefined&&x.tipo==="out"&&!x.pago&&x.k<=HOJE)?TAG_APAGAR:""}${x.k!==undefined&&x.pago?TAG_PAGO:""}</div><div class="d">dia ${x.dia} · ${esc(x.cat)}${x.info?" · "+esc(x.info):""}</div></div><div class="r"><span class="${x.tipo}">${x.tipo==="in"?"+":"−"} ${brl(x.valor)}</span>${x.pend?`<button class="x" data-pagar="${x.id}" aria-label="Marcar como pago" title="Marcar como pago">✔</button>`:""}${x.k!==undefined&&x.tipo==="out"&&!x.pago&&x.k<=HOJE?`<button class="x" ${refPag(x)} aria-label="Marcar como pago" title="Marcar como pago">✔</button>`:""}${x.cartao?`<button class="x" data-editl="${x.id}" aria-label="Editar compra" title="Editar">✎</button>`:""}${x.id?`<button class="x" data-del="${x.id}" aria-label="Excluir">✕</button>`:""}</div></div>`).join(""):'<p class="empty">Nada neste mês. Toque em + para lançar.</p>';
   const cat={}; t.o.filter(x=>x.tipo==="out").forEach(x=>cat[x.cat]=(cat[x.cat]||0)+x.valor);
   const arr=Object.entries(cat).sort((a,b)=>b[1]-a[1]);
@@ -540,18 +564,21 @@ function renderEmps(){
 }
 function renderProj(){
   $("#saldoIni").value=db.saldoIni;
+  const R=REF(); $("#saldoRef").innerHTML=[...Array(13)].map((_,i)=>HOJE-12+i).map(k=>`<option value="${chave(k)}"${k===R?" selected":""}>${nomeMes(k,true)}/${ym(k).y}${k===HOJE?" (atual)":""}</option>`).join("");
   const N=12, ks=[...Array(N)].map((_,i)=>HOJE+i);
-  const pend=pendentes().tot;
-  let s=saldoBase(); const rows=ks.map(k=>{const t=totais(k); s+=t.r; return {k,...t,ac:s}});
+  const pend=pendentes(R).tot;
+  let s=saldoBase(); const rows=ks.map(k=>{const t=totais(k), ini=s; s+=t.r; return {k,...t,ini,ac:s}});
   const max=Math.max(1,...rows.map(r=>Math.abs(r.ac)));
   $("#chart").innerHTML=rows.map(r=>`<div class="col" title="${nomeMes(r.k)}: ${brl(r.ac)}"><div class="up">${r.ac>=0?`<b style="height:${r.ac/max*100}%;background:var(--in)"></b>`:""}</div><div class="dn">${r.ac<0?`<b style="height:${-r.ac/max*100}%;background:var(--out)"></b>`:""}</div></div>`).join("");
   $("#chartLbl").innerHTML=rows.map(r=>`<span>${nomeMes(r.k,true)}</span>`).join("");
-  $("#projLista").innerHTML=(pend?`<div class="item"><div><div>Ponto de partida</div><div class="d">saldo em conta ${brl(+db.saldoIni||0)} − pendentes ${brl(pend)}</div></div><div class="r"><div>${brl(saldoBase())}</div></div></div>`:"")+rows.map(r=>`<div class="item"><div><div>${nomeMes(r.k)}</div><div class="d">+${brl(r.i)} · −${brl(r.s)}</div></div><div class="r"><div class="${r.r<0?"out":"in"}">${r.r>=0?"+":""}${brl(r.r)}</div><div class="d">saldo ${brl(r.ac)}</div></div></div>`).join("");
+  const vH=veioDe(HOJE);
+  $("#projLista").innerHTML=`<div class="item"><div><div>${vH.tit}</div><div class="d">${HOJE>R?`${veioDe(R).d}, mais o resultado de ${nomeMes(R)}${HOJE-1>R?" a "+nomeMes(HOJE-1):""}`:vH.d}</div></div><div class="r"><div class="${vH.v<0?"out":"in"}">${sinal(vH.v)}</div></div></div>`
+    +rows.map(r=>`<div class="item"><div><div>${nomeMes(r.k)}</div><div class="d">${r.k>HOJE?`${r.ini<0?"dívida":"sobra"} de ${nomeMes(r.k-1,true)} ${sinal(r.ini)} · `:""}+${brl(r.i)} · −${brl(r.s)}</div></div><div class="r"><div class="${r.r<0?"out":"in"}">${r.r>=0?"+":""}${brl(r.r)}</div><div class="d">saldo ${brl(r.ac)}</div></div></div>`).join("");
   // mensagem principal
   const ini=saldoBase(), neg=rows.find(r=>r.ac<0), sai=ini<0||rows[0].ac<0?rows.find(r=>r.ac>=0):null;
   let html;
   if(ini<0||rows[0].ac<0){
-    const porque=ini<0?(pend?`<br>Isso vem do <b>saldo em conta de hoje</b> (${brl(+db.saldoIni||0)}) menos <b>${brl(pend)}</b> pendentes de meses anteriores.`:`<br>Isso vem do <b>saldo em conta de hoje</b> (${brl(ini)}), informado na aba 📈 Previsão. Se não for o seu saldo real, <button class="link" data-versaldo>corrija aqui</button>.`):`<br>Os gastos deste mês passam dos ganhos.`;
+    const porque=ini<0&&R<HOJE?`<br>Isso é a <b>dívida que veio de ${nomeMes(HOJE-1)}</b> (${brl(ini)}): saldo em conta no começo de ${nomeMes(R)} (${brl(+db.saldoIni||0)})${pend?` − ${brl(pend)} pendentes`:""}, mais o resultado dos meses seguintes. Se o saldo do banco hoje for outro, <button class="link" data-versaldo>atualize aqui</button>.`:ini<0?(pend?`<br>Isso vem do <b>saldo em conta de hoje</b> (${brl(+db.saldoIni||0)}) menos <b>${brl(pend)}</b> pendentes de meses anteriores.`:`<br>Isso vem do <b>saldo em conta de hoje</b> (${brl(ini)}), informado na aba 📈 Previsão. Se não for o seu saldo real, <button class="link" data-versaldo>corrija aqui</button>.`):`<br>Os gastos deste mês passam dos ganhos.`;
     if(sai) html=`<div class="alerta bad">Você está no vermelho (${brl(Math.min(ini,rows[0].ac))}).${porque}<br><b>Pelo que está lançado, suas contas ficam em dia em ${nomeMes(sai.k)}.</b></div>`;
     else{const falta=-rows[5].ac; html=`<div class="alerta bad">Você está no vermelho e, mantendo o que está lançado, <b>não sai nos próximos 12 meses</b>.${porque}<br>Para ficar em dia em 6 meses, precisaria sobrar mais <b>${brl(falta/6)}</b> por mês (ganhando mais ou gastando menos).</div>`;}
   } else if(neg) html=`<div class="alerta warn">Atenção: em <b>${nomeMes(neg.k)}</b> o saldo fica negativo (${brl(neg.ac)}). Vale segurar gastos antes disso.</div>`;
@@ -765,6 +792,7 @@ if(!window.claude&&ARMAZ&&bkCfg.auto&&Date.now()-bkCfg.desde>BK_INTERVALO&&Date.
 $("#importar").onclick=()=>$("#arqBackup").click();
 $("#arqBackup").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!Array.isArray(d.lanc)||!Array.isArray(d.cartoes))throw 0;if(await confirmar("Substituir os dados deste celular pelos do backup?","Substituir")){db={saldoIni:0,emps:[],metas:[],...d};prepara();save();render();avisar("Backup importado.")}}catch{avisar("Esse arquivo não é um backup válido.")}e.target.value=""};
 $("#saldoIni").addEventListener("change",e=>{db.saldoIni=+e.target.value||0;db.saldoOk=true;save();render()});
+$("#saldoRef").addEventListener("change",e=>{db.saldoRef=e.target.value;save();render();toast("O saldo em conta agora vale para o começo de "+nomeMes(deChave(e.target.value))+".")});
 
 /* ---------- cliques ---------- */
 document.body.addEventListener("click",e=>{
