@@ -36,6 +36,10 @@ h2{font-size:15px;margin:0 0 10px;display:flex;justify-content:space-between;ali
 h2 button{font-size:13px;border:0;background:var(--line);color:var(--fg);padding:6px 10px;border-radius:8px}
 .item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
 .item:first-child{border-top:0}
+/* texto comprido sem espaço quebra a linha; valor e botões ficam sempre dentro do cartão */
+.card,.alerta,.caixa{overflow-wrap:anywhere}
+.item>:first-child,[style*="space-between"]>:first-child,h2>:first-child,.calc .lin>:first-child{min-width:0}
+.item>.r,.item>:last-child:not(:first-child),[style*="space-between"]>:last-child:not(:first-child){flex:0 0 auto}
 .item .r{text-align:right;white-space:nowrap}
 .x{border:0;background:none;color:var(--muted);font-size:15px;padding:4px}
 .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:6px;background:var(--line);color:var(--muted);margin-left:4px}
@@ -156,7 +160,7 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;padding:4px 0}
       <div class="acoes"><button class="sec" id="exportar">Exportar backup</button><button class="sec" id="importar">Importar backup</button></div>
       <input type="file" id="arqBackup" accept="application/json,.json" class="hidden">
     </div>
-    <p class="nota" style="text-align:center">Versão do app: 10</p>
+    <p class="nota" style="text-align:center">Versão do app: 11</p>
   </section>
 
   <!-- METAS -->
